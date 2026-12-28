@@ -8,6 +8,7 @@ signal changed
 
 const EXT := ["png", "jpg", "jpeg", "webp", "bmp"]
 const SLOTS := 6
+const BOMB := preload("res://art/bomb.svg") # kept loaded, or the tile turns white
 ## Backgrounds that come with the game. Add a picture to art/backgrounds and list it here.
 const BUILT_IN := [
 	"res://art/backgrounds/01_club.jpg",
@@ -161,6 +162,8 @@ func _bytes(path: String) -> PackedByteArray:
 	return incoming[path] if path in incoming else FileAccess.get_file_as_bytes(path)
 
 func texture(i: int) -> Texture2D:
+	if i >= SLOTS:
+		return BOMB
 	return _defaults[i] if hidden or slots[i] == null else slots[i].tex
 
 func _own_backgrounds() -> bool:

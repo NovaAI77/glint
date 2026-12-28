@@ -12,6 +12,16 @@ Pictures you add there stay in that browser. They are never uploaded.
 
 Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, F11 switches full screen, and H swaps your pictures for the built-in tiles until you press it again.
 
+## Special tiles
+
+| Match | You get | What it does |
+|---|---|---|
+| 4 in a line | Blaster | Clears its whole row or column |
+| L or T shape | Blast tile | Clears everything around it |
+| 5 in a line | Bomb | Swap it with a tile to clear every copy of that picture |
+
+Swap two specials together for something bigger.
+
 ## Your pictures
 
 Click **Change pictures** in the game, or put files in:

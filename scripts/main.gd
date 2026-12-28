@@ -2,8 +2,8 @@ extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
 const MOVES := 25
-const FIRST_TARGET := 1000
-const TARGET_STEP := 75
+const FIRST_TARGET := 1200
+const TARGET_STEP := 100
 
 var level := 1
 var best := 1
@@ -245,7 +245,7 @@ func _left() -> void:
 	_ui.target = UI.label(p, "", Rect2(), 20, 600)
 	_ui.moves_cap = UI.label(p, "Moves left", Rect2(), 22, 600, soft)
 	_ui.moves = UI.label(p, "25", Rect2(), 108, 800)
-	_ui.tip = UI.label(p, "Swap two neighbors to line\nup 3 or more. Chains\nmultiply your score.", Rect2(30, 566, 270, 80), 18, 400, soft)
+	_ui.tip = UI.label(p, "Match 4 for a blaster, 5 for\na bomb, an L or T for a\nblast. Then swap specials!", Rect2(30, 566, 270, 80), 18, 400, soft)
 
 func _right() -> void:
 	var p := _side(Rect2())

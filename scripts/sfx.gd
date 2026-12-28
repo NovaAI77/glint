@@ -6,7 +6,7 @@ var _lib := {}
 var _next := 0
 
 func _ready() -> void:
-	for n in ["select", "swap", "bad", "land", "win", "lose", "shuffle",
+	for n in ["select", "swap", "bad", "land", "win", "lose", "shuffle", "make", "zap", "boom", "nova",
 			"match1", "match2", "match3", "match4", "match5", "match6", "match7", "match8"]:
 		_lib[n] = load("res://sfx/%s.wav" % n)
 	for i in 10:

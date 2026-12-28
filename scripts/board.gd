@@ -9,7 +9,7 @@ signal message(text: String)
 const N := BoardLogic.N
 const CELL := 98.0
 const SIZE := CELL * N
-const RIMS := [Color("ff2e88"), Color("ffc93c"), Color("37d6ff"), Color("9a63ff"), Color("35e08a"), Color("ff7a3c")]
+const RIMS := [Color("ff2e88"), Color("ffc93c"), Color("37d6ff"), Color("9a63ff"), Color("35e08a"), Color("ff7a3c"), Color("ffe9b8")]
 
 var logic := BoardLogic.new()
 var tiles: Array = []
@@ -90,6 +90,7 @@ func start() -> void:
 	_unhint()
 	for n in _layer.get_children():
 		n.queue_free()
+	Engine.time_scale = 1
 	_clip.clip_contents = true
 	self_modulate.a = 1
 	logic.fill()
@@ -239,7 +240,7 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		return
 	logic.swap(a, b)
 	move_used.emit()
-	await _resolve()
+	await _resolve([b, a], logic.combo(a, b) if logic.is_combo(a, b) else {})
 
 func _slide(a: Vector2i, b: Vector2i) -> void:
 	var ta: Tile = tiles[a.y][a.x]
@@ -253,56 +254,158 @@ func _slide(a: Vector2i, b: Vector2i) -> void:
 	await tw.finished
 	ta.z_index = 0
 
-func _resolve() -> void:
+## Plays rounds of clearing, falling and refilling until nothing more lines up.
+func _resolve(pivots: Array, first := {}) -> void:
 	var chain := 0
 	while true:
-		var hit := logic.matches()
-		if hit.is_empty():
+		var s: Dictionary = first if not first.is_empty() else logic.step(pivots)
+		first = {}
+		pivots = []
+		if s.is_empty():
 			break
 		chain += 1
-		var points := hit.size() * 10 * chain
-		Sfx.play("match%d" % mini(chain, 8))
-		var mid := Vector2.ZERO
-		var tw := create_tween().set_parallel()
-		for p in hit:
-			var t: Tile = tiles[p.y][p.x]
-			tiles[p.y][p.x] = null
-			mid += t.position
-			t.z_index = 2
-			tw.tween_property(t, "scale", Vector2.ONE * 1.22, .09)
-			tw.tween_property(t, "modulate", Color(2.4, 2.4, 2.4), .09)
-			tw.tween_property(t, "scale", Vector2.ZERO, .16).set_delay(.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-			tw.tween_callback(t.queue_free).set_delay(.27)
-			tw.tween_callback(_burst.bind(t.position, RIMS[t.type])).set_delay(.12)
-		mid /= hit.size()
-		_popup(mid, points, chain)
-		scored.emit(points, chain)
-		if UI.phone():
-			Input.vibrate_handheld(mini(12 + chain * 8, 60))
-		if chain >= 3:
-			_shake(minf(3.0 + chain * 2.0, 14.0))
-		logic.clear(hit)
-		await tw.finished
-		var falls := logic.collapse()
-		var drop := create_tween().set_parallel()
-		for f in falls:
-			var to := Vector2i(f[0], f[2])
-			var t: Tile
-			if f[1] >= 0:
-				t = tiles[f[1]][f[0]]
-				tiles[f[1]][f[0]] = null
-			else:
-				t = _new_tile(logic.grid[to.y][to.x])
-				t.position = pos_of(Vector2i(f[0], f[1]))
-			tiles[to.y][to.x] = t
-			_fall(drop, t, pos_of(to), .12 + .045 * (f[2] - f[1]), f[0] * .008)
-		await drop.finished
-		Sfx.play("land", randf_range(.9, 1.1))
+		await _play_round(s, chain)
+		await _drop()
+	Engine.time_scale = 1
 	if logic.find_move().is_empty():
 		await _reshuffle()
 	busy = false
 	_idle = 0
 	settled.emit()
+
+func _play_round(s: Dictionary, chain: int) -> void:
+	var hits: Array = s.delay.keys()
+	var points := hits.size() * 10 * chain
+	# A bomb swapped with a special turns every matching picture into that special first.
+	if not s.turn.is_empty():
+		for m in s.turn:
+			var t: Tile = tiles[m.at.y][m.at.x]
+			t.setup(t.type, _mats[t.type], m.kind)
+			t.scale = Vector2.ONE * 1.35
+			create_tween().tween_property(t, "scale", Vector2.ONE, .3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		Sfx.play("make")
+		await get_tree().create_timer(.45, false).timeout
+	var merging := {}
+	for m in s.make:
+		for p in m.from:
+			merging[p] = m.at
+	var big := false
+	for f in s.fx:
+		big = big or f.kind in ["nova", "big"]
+	if chain >= 4 or big:
+		_slow_down()
+	Sfx.play("match%d" % mini(chain, 8))
+	if UI.phone():
+		Input.vibrate_handheld(mini(12 + chain * 8 + s.fx.size() * 10, 90))
+	var tw := create_tween().set_parallel()
+	var sounds := {}
+	for f in s.fx:
+		tw.tween_callback(_effect.bind(f)).set_delay(f.wait)
+		var n: String = {"row": "zap", "column": "zap", "zap": "zap", "nova": "nova"}.get(f.kind, "boom")
+		if not sounds.has(n) or f.wait - sounds[n] > .16: # a big bang shouldn't be 20 sounds at once
+			sounds[n] = f.wait
+			tw.tween_callback(Sfx.play.bind(n, randf_range(.92, 1.08))).set_delay(f.wait)
+	var mid := Vector2.ZERO
+	var last := .0
+	for p in hits:
+		var t: Tile = tiles[p.y][p.x]
+		tiles[p.y][p.x] = null
+		mid += pos_of(p)
+		var wait: float = s.delay[p]
+		last = maxf(last, wait)
+		t.z_index = 2
+		if p in merging and wait == 0.0:
+			tw.tween_property(t, "position", pos_of(merging[p]), .17).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			tw.tween_callback(t.queue_free).set_delay(.18)
+		else:
+			tw.tween_property(t, "scale", Vector2.ONE * 1.14, .08).set_delay(wait)
+			tw.tween_property(t, "modulate", Color(2.2, 2.2, 2.2), .08).set_delay(wait)
+			tw.tween_callback(_shatter.bind(t, pos_of(p) - (mid / maxi(1, hits.find(p) + 1)))).set_delay(wait + .08)
+	logic.apply(s)
+	for m in s.make:
+		var t := _new_tile(m.type)
+		t.setup(m.type, _mats[m.type], m.kind)
+		t.position = pos_of(m.at)
+		t.scale = Vector2.ZERO
+		t.z_index = 3
+		tiles[m.at.y][m.at.x] = t
+		tw.tween_property(t, "scale", Vector2.ONE, .3).set_delay(.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(Sfx.play.bind("make")).set_delay(.16)
+		tw.tween_callback(func(): t.z_index = 0).set_delay(.46)
+	_popup(mid / hits.size(), points, chain)
+	scored.emit(points, chain + mini(s.fx.size(), 5))
+	if chain >= 3:
+		_shout(chain)
+	if chain >= 3 or not s.fx.is_empty():
+		_shake(minf(3.0 + chain * 1.5 + s.fx.size() * 1.6 + (10.0 if big else 0.0), 20.0))
+	tw.tween_interval(last + .2)
+	await tw.finished
+
+func _drop() -> void:
+	var falls := logic.collapse()
+	var drop := create_tween().set_parallel()
+	drop.tween_interval(.02)
+	for f in falls:
+		var to := Vector2i(f[0], f[2])
+		var t: Tile
+		if f[1] >= 0:
+			t = tiles[f[1]][f[0]]
+			tiles[f[1]][f[0]] = null
+		else:
+			t = _new_tile(logic.grid[to.y][to.x])
+			t.position = pos_of(Vector2i(f[0], f[1]))
+		tiles[to.y][to.x] = t
+		_fall(drop, t, pos_of(to), .12 + .045 * (f[2] - f[1]), f[0] * .008)
+	await drop.finished
+	Sfx.play("land", randf_range(.9, 1.1))
+
+func _shatter(t: Tile, push: Vector2) -> void:
+	var s := Shards.new()
+	s.setup(Packs.texture(t.type), RIMS[t.type], push.limit_length(1))
+	s.position = t.position
+	_fx.add_child(s)
+	if _fx.get_child_count() < (40 if UI.phone() else 110):
+		_burst(t.position, RIMS[t.type])
+	t.queue_free()
+
+func _effect(f: Dictionary) -> void:
+	var e := Fx.new()
+	e.kind = f.kind
+	e.position = pos_of(f.at)
+	e.to = pos_of(f.to) - pos_of(f.at)
+	e.span = SIZE
+	_fx.add_child(e)
+
+## A beat of slow motion for the big moments.
+func _slow_down() -> void:
+	Engine.time_scale = .4
+	await get_tree().create_timer(.45, true, false, true).timeout
+	create_tween().set_ignore_time_scale().tween_property(Engine, "time_scale", 1.0, .25)
+
+func _shout(chain: int) -> void:
+	var words := ["Sweet!", "Hot!", "On fire!", "Unreal!", "Legendary!"]
+	var l := Label.new()
+	l.text = words[mini(chain - 3, words.size() - 1)]
+	l.add_theme_font_override("font", UI.font(800))
+	l.add_theme_font_size_override("font_size", mini(110 + chain * 10, 160))
+	l.add_theme_color_override("font_color", Color("ff5fa6") if chain % 2 else Color("ffc93c"))
+	l.add_theme_color_override("font_outline_color", Color(.16, 0, .07))
+	l.add_theme_constant_override("outline_size", 30)
+	l.z_index = 8
+	_fx.add_child(l)
+	l.size = l.get_combined_minimum_size()
+	l.pivot_offset = l.size / 2
+	l.position = Vector2(SIZE, SIZE * .7) / 2 - l.size / 2
+	l.scale = Vector2.ONE * 3
+	l.modulate.a = 0
+	l.rotation = randf_range(-.09, .09)
+	var tw := create_tween().set_ignore_time_scale()
+	tw.tween_property(l, "scale", Vector2.ONE, .2).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(l, "modulate:a", 1.0, .12)
+	tw.tween_property(l, "scale", Vector2.ONE * 1.08, .5)
+	tw.tween_property(l, "modulate:a", 0.0, .22)
+	tw.parallel().tween_property(l, "scale", Vector2.ONE * 1.4, .22)
+	tw.tween_callback(l.queue_free)
 
 func _reshuffle() -> void:
 	message.emit("No moves left. Shuffling!")
@@ -317,7 +420,7 @@ func _reshuffle() -> void:
 	for r in N:
 		for c in N:
 			var t: Tile = tiles[r][c]
-			t.setup(logic.grid[r][c], _mats[logic.grid[r][c]])
+			t.setup(logic.grid[r][c], _mats[logic.grid[r][c]], logic.spec[r][c])
 			back.tween_property(t, "scale:x", 1.0, .18).set_delay((r + c) * .02)
 	await back.finished
 
