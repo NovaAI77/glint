@@ -1,0 +1,347 @@
+class_name Board
+extends Node2D
+## Draws the board, handles the mouse and plays out each move.
+signal scored(points: int, chain: int)
+signal move_used
+signal settled
+signal message(text: String)
+
+const N := BoardLogic.N
+const CELL := 98.0
+const SIZE := CELL * N
+const RIMS := [Color("ff2e88"), Color("ffc93c"), Color("37d6ff"), Color("9a63ff"), Color("35e08a"), Color("ff7a3c")]
+
+var logic := BoardLogic.new()
+var tiles: Array = []
+var busy := true
+var active := true
+var chosen := Vector2i(-1, -1)
+var _press := Vector2i(-1, -1)
+var _press_at := Vector2.ZERO
+var _idle := 0.0
+var _hint: Array = []
+var _mats: Array = []
+var _layer := Node2D.new()
+var _fx := Node2D.new()
+var _ring := Node2D.new()
+var _dot: Texture2D
+var _add := CanvasItemMaterial.new()
+
+func _ready() -> void:
+	var sh := load("res://shaders/tile.gdshader")
+	for c in RIMS:
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("rim", c)
+		_mats.append(m)
+	var g := GradientTexture2D.new()
+	g.gradient = Gradient.new()
+	g.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, .5), Color(1, 1, 1, 0)])
+	g.gradient.offsets = PackedFloat32Array([0, .25, 1])
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(.5, .5)
+	g.fill_to = Vector2(1, .5)
+	g.width = 48
+	g.height = 48
+	_dot = g
+	_add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var clip := Control.new() # new tiles fall in from behind the top edge
+	clip.clip_contents = true
+	clip.position = Vector2(-8, -8)
+	clip.size = Vector2.ONE * (SIZE + 16)
+	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(clip)
+	_layer.position = Vector2(8, 8)
+	clip.add_child(_layer)
+	add_child(_ring)
+	add_child(_fx)
+	_ring.draw.connect(_draw_ring)
+	Packs.changed.connect(refresh)
+
+func refresh() -> void:
+	for row in tiles:
+		for t in row:
+			if t:
+				t.queue_redraw()
+
+func _draw() -> void:
+	draw_style_box(_box(Color(.045, .008, .028, .86), Color("ffc93c", .55), 26), Rect2(-18, -18, SIZE + 36, SIZE + 36))
+	for r in N:
+		for c in N:
+			if (r + c) % 2 == 0:
+				draw_rect(Rect2(c * CELL, r * CELL, CELL, CELL), Color(1, .3, .55, .05))
+
+func _box(bg: Color, line: Color, r: int) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = bg
+	b.border_color = line
+	b.set_border_width_all(2)
+	b.set_corner_radius_all(r)
+	b.shadow_color = Color(1, .1, .42, .22)
+	b.shadow_size = 26
+	return b
+
+func pos_of(p: Vector2i) -> Vector2:
+	return (Vector2(p) + Vector2(.5, .5)) * CELL
+
+func start() -> void:
+	busy = true
+	choose(Vector2i(-1, -1))
+	_unhint()
+	for n in _layer.get_children():
+		n.queue_free()
+	logic.fill()
+	tiles = []
+	for r in N:
+		var row := []
+		for c in N:
+			var t := _new_tile(logic.grid[r][c])
+			t.position = pos_of(Vector2i(c, r - N - 1))
+			row.append(t)
+		tiles.append(row)
+	var tw := create_tween().set_parallel()
+	for r in N:
+		for c in N:
+			_fall(tw, tiles[r][c], pos_of(Vector2i(c, r)), .42, (N - 1 - r) * .045 + c * .02)
+	await tw.finished
+	Sfx.play("land")
+	busy = false
+	_idle = 0
+
+func _new_tile(type: int) -> Tile:
+	var t := Tile.new()
+	t.setup(type, _mats[type])
+	_layer.add_child(t)
+	return t
+
+func _fall(tw: Tween, t: Node2D, to: Vector2, time: float, wait := 0.0) -> void:
+	tw.tween_property(t, "position", to, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(t, "scale", Vector2(1.12, .86), .06).set_delay(wait + time)
+	tw.tween_property(t, "scale", Vector2.ONE, .2).set_delay(wait + time + .06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+# ---------------------------------------------------------------- mouse
+func _unhandled_input(e: InputEvent) -> void:
+	if busy or not active:
+		return
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		var at: Vector2 = make_input_local(e).position
+		var p := Vector2i((at / CELL).floor())
+		if e.pressed:
+			if not logic.inside(p):
+				choose(Vector2i(-1, -1))
+				return
+			_unhint()
+			if chosen.x >= 0 and _next_to(chosen, p):
+				var a := chosen
+				choose(Vector2i(-1, -1))
+				try_swap(a, p)
+				return
+			_press = p
+			_press_at = at
+			if p == chosen:
+				choose(Vector2i(-1, -1))
+			else:
+				choose(p)
+				Sfx.play("select")
+		else:
+			_press = Vector2i(-1, -1)
+	elif e is InputEventMouseMotion and _press.x >= 0:
+		var d: Vector2 = make_input_local(e).position - _press_at
+		if d.length() > CELL * .35:
+			var step := Vector2i(int(signf(d.x)), 0) if absf(d.x) > absf(d.y) else Vector2i(0, int(signf(d.y)))
+			var a := _press
+			_press = Vector2i(-1, -1)
+			choose(Vector2i(-1, -1))
+			if logic.inside(a + step):
+				try_swap(a, a + step)
+
+func _next_to(a: Vector2i, b: Vector2i) -> bool:
+	return absi(a.x - b.x) + absi(a.y - b.y) == 1
+
+func choose(p: Vector2i) -> void:
+	if chosen.x >= 0 and tiles.size() == N and tiles[chosen.y][chosen.x]:
+		create_tween().tween_property(tiles[chosen.y][chosen.x], "scale", Vector2.ONE, .1)
+	chosen = p
+	if p.x >= 0:
+		create_tween().tween_property(tiles[p.y][p.x], "scale", Vector2.ONE * 1.08, .1)
+
+func _process(dt: float) -> void:
+	_ring.queue_redraw()
+	if busy or not active or chosen.x >= 0:
+		_idle = 0
+		return
+	_idle += dt
+	if _idle > 7 and _hint.is_empty():
+		_hint = logic.find_move()
+
+func _unhint() -> void:
+	_hint = []
+	_idle = 0
+
+func _draw_ring() -> void:
+	var beat := .5 + .5 * sin(Time.get_ticks_msec() * .007)
+	if chosen.x >= 0:
+		_outline(chosen, Color(1, .95, .8), 1.0)
+	for p in _hint:
+		_outline(p, Color("ffc93c"), beat)
+
+func _outline(p: Vector2i, c: Color, a: float) -> void:
+	for i in 4:
+		var b := StyleBoxFlat.new()
+		b.draw_center = false
+		b.border_color = Color(c, a * [1.0, .35, .2, .1][i])
+		b.set_border_width_all(3)
+		b.set_corner_radius_all(14 + i * 3)
+		_ring.draw_style_box(b, Rect2(Vector2(p) * CELL, Vector2.ONE * CELL).grow(-3 + i * 3))
+
+# ---------------------------------------------------------------- moves
+func try_swap(a: Vector2i, b: Vector2i) -> void:
+	busy = true
+	_press = Vector2i(-1, -1)
+	Sfx.play("swap")
+	var works := logic.swap_works(a, b)
+	await _slide(a, b)
+	if not works:
+		Sfx.play("bad")
+		await _slide(a, b)
+		busy = false
+		return
+	logic.swap(a, b)
+	move_used.emit()
+	await _resolve()
+
+func _slide(a: Vector2i, b: Vector2i) -> void:
+	var ta: Tile = tiles[a.y][a.x]
+	var tb: Tile = tiles[b.y][b.x]
+	tiles[a.y][a.x] = tb
+	tiles[b.y][b.x] = ta
+	ta.z_index = 1
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(ta, "position", pos_of(b), .17)
+	tw.tween_property(tb, "position", pos_of(a), .17)
+	await tw.finished
+	ta.z_index = 0
+
+func _resolve() -> void:
+	var chain := 0
+	while true:
+		var hit := logic.matches()
+		if hit.is_empty():
+			break
+		chain += 1
+		var points := hit.size() * 10 * chain
+		Sfx.play("match%d" % mini(chain, 8))
+		var mid := Vector2.ZERO
+		var tw := create_tween().set_parallel()
+		for p in hit:
+			var t: Tile = tiles[p.y][p.x]
+			tiles[p.y][p.x] = null
+			mid += t.position
+			t.z_index = 2
+			tw.tween_property(t, "scale", Vector2.ONE * 1.22, .09)
+			tw.tween_property(t, "modulate", Color(2.4, 2.4, 2.4), .09)
+			tw.tween_property(t, "scale", Vector2.ZERO, .16).set_delay(.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+			tw.tween_callback(t.queue_free).set_delay(.27)
+			tw.tween_callback(_burst.bind(t.position, RIMS[t.type])).set_delay(.12)
+		mid /= hit.size()
+		_popup(mid, points, chain)
+		scored.emit(points, chain)
+		if OS.has_feature("mobile"):
+			Input.vibrate_handheld(mini(12 + chain * 8, 60))
+		if chain >= 3:
+			_shake(minf(3.0 + chain * 2.0, 14.0))
+		logic.clear(hit)
+		await tw.finished
+		var falls := logic.collapse()
+		var drop := create_tween().set_parallel()
+		for f in falls:
+			var to := Vector2i(f[0], f[2])
+			var t: Tile
+			if f[1] >= 0:
+				t = tiles[f[1]][f[0]]
+				tiles[f[1]][f[0]] = null
+			else:
+				t = _new_tile(logic.grid[to.y][to.x])
+				t.position = pos_of(Vector2i(f[0], f[1]))
+			tiles[to.y][to.x] = t
+			_fall(drop, t, pos_of(to), .12 + .045 * (f[2] - f[1]), f[0] * .008)
+		await drop.finished
+		Sfx.play("land", randf_range(.9, 1.1))
+	if logic.find_move().is_empty():
+		await _reshuffle()
+	busy = false
+	_idle = 0
+	settled.emit()
+
+func _reshuffle() -> void:
+	message.emit("No moves left. Shuffling!")
+	Sfx.play("shuffle")
+	logic.shuffle()
+	var out := create_tween().set_parallel()
+	for r in N:
+		for c in N:
+			out.tween_property(tiles[r][c], "scale:x", 0.0, .18).set_delay((r + c) * .02)
+	await out.finished
+	var back := create_tween().set_parallel()
+	for r in N:
+		for c in N:
+			var t: Tile = tiles[r][c]
+			t.setup(logic.grid[r][c], _mats[logic.grid[r][c]])
+			back.tween_property(t, "scale:x", 1.0, .18).set_delay((r + c) * .02)
+	await back.finished
+
+# ---------------------------------------------------------------- effects
+func _burst(at: Vector2, c: Color) -> void:
+	var p := CPUParticles2D.new()
+	p.texture = _dot
+	p.material = _add
+	p.position = at
+	p.one_shot = true
+	p.explosiveness = 1
+	p.amount = 16
+	p.lifetime = .75
+	p.spread = 180
+	p.gravity = Vector2(0, 420)
+	p.initial_velocity_min = 90
+	p.initial_velocity_max = 360
+	p.damping_min = 80
+	p.damping_max = 200
+	p.scale_amount_min = .15
+	p.scale_amount_max = .65
+	var fade := Gradient.new()
+	fade.colors = PackedColorArray([Color(1, 1, 1), c, Color(c, 0)])
+	fade.offsets = PackedFloat32Array([0, .25, 1])
+	p.color_ramp = fade
+	_fx.add_child(p)
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+
+func _popup(at: Vector2, points: int, chain: int) -> void:
+	var l := Label.new()
+	l.text = "+%d" % points if chain == 1 else "+%d\nchain x%d" % [points, chain]
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", load("res://fonts/outfit-latin-800-normal.woff2"))
+	l.add_theme_font_size_override("font_size", mini(38 + chain * 8, 80))
+	l.add_theme_color_override("font_color", Color("fff0c2") if chain == 1 else Color("ffc93c"))
+	l.add_theme_color_override("font_outline_color", Color(.25, .0, .1))
+	l.add_theme_constant_override("outline_size", 14)
+	l.add_theme_constant_override("line_spacing", -12)
+	_fx.add_child(l)
+	l.size = l.get_combined_minimum_size()
+	l.pivot_offset = l.size / 2
+	l.position = (at - l.size / 2).clamp(Vector2.ZERO, Vector2.ONE * SIZE - l.size)
+	l.scale = Vector2.ONE * .3
+	var tw := create_tween()
+	tw.tween_property(l, "scale", Vector2.ONE, .22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(.3)
+	tw.tween_property(l, "modulate:a", 0.0, .3)
+	tw.parallel().tween_property(l, "position:y", l.position.y - 50, .3)
+	tw.tween_callback(l.queue_free)
+
+func _shake(power: float) -> void:
+	var home: Vector2 = get_meta("home", position)
+	set_meta("home", home)
+	var tw := create_tween()
+	for i in 6:
+		tw.tween_property(self, "position", home + Vector2.from_angle(randf() * TAU) * power * (1 - i / 6.0), .035)
+	tw.tween_property(self, "position", home, .04)

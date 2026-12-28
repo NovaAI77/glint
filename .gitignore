@@ -1,0 +1,16 @@
+# Godot's cache, rebuilt automatically
+.godot/
+/android/
+
+# Your own pictures stay on your computer
+/pictures/
+
+# Built games and signing keys
+/build/
+*.exe
+*.apk
+*.aab
+*.zip
+*.keystore
+*.jks
+export_credentials.cfg

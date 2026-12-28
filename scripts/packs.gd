@@ -1,0 +1,331 @@
+extends Node
+## Picture packs. Everything lives in plain folders the player can open:
+##   pictures/<pack name>/tiles/        up to 6 pictures, one for each tile
+##   pictures/<pack name>/background/   one picture behind the board
+##   pictures/<pack name>/pack.json     which picture goes where, and its crop
+## Pictures that are removed or replaced are moved to an "unused" folder, never deleted.
+signal changed
+
+const EXT := ["png", "jpg", "jpeg", "webp", "bmp"]
+const SLOTS := 6
+var root := ""
+var current := ""
+var slots: Array = []          # each is null or {file, zoom, x, y, img, full, tex}
+var background: Texture2D
+var background_file := ""
+var last_error := ""
+var _defaults: Array = []
+
+func _ready() -> void:
+	for i in SLOTS:
+		_defaults.append(load("res://art/tile%d.svg" % (i + 1)))
+	root = _find_root()
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	var names := list()
+	if names.is_empty():
+		_make_dirs("My pictures")
+		names = list()
+	var want: String = cfg.get_value("packs", "current", names[0])
+	open(want if want in names else names[0])
+
+func _find_root() -> String:
+	if OS.has_feature("mobile") and not OS.has_feature("editor"):
+		var own := OS.get_user_data_dir().path_join("pictures")
+		DirAccess.make_dir_recursive_absolute(own)
+		return own
+	var here := ProjectSettings.globalize_path("res://") if OS.has_feature("editor") \
+			else OS.get_executable_path().get_base_dir()
+	var dir := here.path_join("pictures")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var probe := FileAccess.open(dir.path_join(".gdignore"), FileAccess.WRITE)
+	if probe:
+		probe.close()
+		return dir
+	# The game's own folder is read-only (Program Files, say), so use the user folder.
+	dir = OS.get_user_data_dir().path_join("pictures")
+	DirAccess.make_dir_recursive_absolute(dir)
+	return dir
+
+func list() -> PackedStringArray:
+	return DirAccess.get_directories_at(root)
+
+func dir() -> String:
+	return root.path_join(current)
+
+func _make_dirs(n: String) -> bool:
+	var a := DirAccess.make_dir_recursive_absolute(root.path_join(n).path_join("tiles"))
+	var b := DirAccess.make_dir_recursive_absolute(root.path_join(n).path_join("background"))
+	return a == OK and b == OK
+
+func clean_name(n: String) -> String:
+	return n.strip_edges().validate_filename().replace("_", " ").strip_edges().trim_suffix(".").left(40).strip_edges()
+
+func _taken(n: String) -> bool:
+	for x in list():
+		if x.to_lower() == n.to_lower():
+			return true
+	return false
+
+func create(n: String) -> bool:
+	n = clean_name(n)
+	if n == "" or _taken(n):
+		last_error = "Type a name first." if n == "" else "There's already a pack called %s." % n
+		return false
+	if not _make_dirs(n):
+		last_error = "Couldn't make that folder."
+		return false
+	open(n)
+	return true
+
+func rename(n: String) -> bool:
+	n = clean_name(n)
+	if n == current:
+		return true
+	if n == "" or _taken(n):
+		last_error = "Type a name first." if n == "" else "There's already a pack called %s." % n
+		return false
+	if DirAccess.rename_absolute(dir(), root.path_join(n)) != OK:
+		last_error = "Couldn't rename it. Close any window that has the folder open."
+		return false
+	open(n)
+	return true
+
+func open(n: String) -> void:
+	current = n
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	cfg.set_value("packs", "current", n)
+	cfg.save("user://settings.cfg")
+	reload()
+
+## Reads the folder again, so pictures dropped in with Explorer show up.
+func reload() -> void:
+	_make_dirs(current)
+	var saved := {}
+	var f := FileAccess.open(dir().path_join("pack.json"), FileAccess.READ)
+	if f:
+		var j = JSON.parse_string(f.get_as_text())
+		if j is Dictionary:
+			saved = j
+	var files := _pictures_in(dir().path_join("tiles"))
+	var old = saved.get("slots", [])
+	slots = []
+	slots.resize(SLOTS)
+	for i in SLOTS:
+		if old is Array and i < old.size() and old[i] is Dictionary:
+			var o: Dictionary = old[i]
+			var at := files.find(str(o.get("file", "")))
+			if at >= 0:
+				slots[i] = _load_slot(files[at], float(o.get("zoom", 1)), float(o.get("x", .5)), float(o.get("y", .5)))
+				files.remove_at(at)
+	for i in SLOTS:
+		while slots[i] == null and not files.is_empty():
+			slots[i] = _load_slot(files[0])
+			files.remove_at(0)
+	background = null
+	background_file = ""
+	for b in _pictures_in(dir().path_join("background")):
+		var img := load_image(dir().path_join("background").path_join(b), 1920 if OS.has_feature("mobile") else 2560)
+		if img:
+			background = ImageTexture.create_from_image(img)
+			background_file = b
+			break
+	save()
+	changed.emit()
+
+func save() -> void:
+	var out := []
+	for s in slots:
+		out.append(null if s == null else {"file": s.file, "zoom": s.zoom, "x": s.x, "y": s.y})
+	var f := FileAccess.open(dir().path_join("pack.json"), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"slots": out}, "\t"))
+
+func texture(i: int) -> Texture2D:
+	return _defaults[i] if slots[i] == null else slots[i].tex
+
+func set_slot(i: int, path: String) -> bool:
+	var n := _copy_in(path, "tiles")
+	if n == "":
+		return false
+	var s = _load_slot(n)
+	if slots[i] != null:
+		_retire("tiles", slots[i].file)
+	slots[i] = s
+	save()
+	changed.emit()
+	return true
+
+## Fills empty tiles first, then replaces from the first tile on. Returns how many worked.
+func add_several(paths: PackedStringArray) -> int:
+	var order := range(SLOTS).filter(func(i): return slots[i] == null)
+	order.append_array(range(SLOTS).filter(func(i): return slots[i] != null))
+	var done := 0
+	for p in paths:
+		if done >= SLOTS:
+			break
+		if set_slot(order[done], p):
+			done += 1
+	return done
+
+func remove_slot(i: int) -> void:
+	if slots[i] == null:
+		return
+	_retire("tiles", slots[i].file)
+	slots[i] = null
+	reload()
+
+func set_background(path: String) -> bool:
+	var before := background_file
+	if _copy_in(path, "background") == "":
+		return false
+	if before != "":
+		_retire("background", before)
+	reload()
+	return true
+
+func remove_background() -> void:
+	for b in _pictures_in(dir().path_join("background")):
+		_retire("background", b)
+	reload()
+
+func set_crop(i: int, zoom: float, x: float, y: float, final := true) -> void:
+	var s = slots[i]
+	s.zoom = clampf(zoom, 1.0, 5.0)
+	var r := _crop(s, x, y)
+	var size := Vector2(s.img.get_size())
+	s.x = (r.position.x + r.size.x / 2.0) / size.x
+	s.y = (r.position.y + r.size.y / 2.0) / size.y
+	if final:
+		_render(s)
+		save()
+		changed.emit()
+
+## The square part of the picture that shows on the tile, in picture pixels.
+func crop_rect(i: int) -> Rect2:
+	return _crop(slots[i], slots[i].x, slots[i].y)
+
+func _crop(s: Dictionary, x: float, y: float) -> Rect2:
+	var size := Vector2(s.img.get_size())
+	var side: float = minf(size.x, size.y) / s.zoom
+	var pos := (Vector2(x, y) * size - Vector2.ONE * side / 2.0).clamp(Vector2.ZERO, size - Vector2.ONE * side)
+	return Rect2(pos, Vector2.ONE * side)
+
+func _load_slot(file: String, zoom := 1.0, x := .5, y := -1.0):
+	var img := load_image(dir().path_join("tiles").path_join(file), 1024 if OS.has_feature("mobile") else 1400)
+	if img == null:
+		return null
+	if y < 0: # tall photos usually have the face above the middle
+		y = .4 if img.get_height() > img.get_width() else .5
+	var s := {"file": file, "zoom": clampf(zoom, 1, 5), "x": x, "y": y, "img": img,
+			"full": ImageTexture.create_from_image(img), "tex": null}
+	_render(s)
+	return s
+
+func _render(s: Dictionary) -> void:
+	var r := Rect2i(_crop(s, s.x, s.y))
+	r.size = r.size.max(Vector2i.ONE)
+	var img: Image = s.img.get_region(r)
+	img.resize(256, 256, Image.INTERPOLATE_LANCZOS if r.size.x > 256 else Image.INTERPOLATE_CUBIC)
+	img.generate_mipmaps()
+	s.tex = ImageTexture.create_from_image(img)
+
+func _pictures_in(d: String) -> Array:
+	var out := []
+	for f in DirAccess.get_files_at(d):
+		if f.get_extension().to_lower() in EXT:
+			out.append(f)
+	out.sort_custom(func(a, b): return a.naturalnocasecmp_to(b) < 0)
+	return out
+
+func _free_name(d: String, n: String) -> String:
+	var base := n.get_basename()
+	var ext := n.get_extension()
+	var i := 2
+	while FileAccess.file_exists(d.path_join(n)):
+		n = "%s (%d).%s" % [base, i, ext]
+		i += 1
+	return n
+
+func _copy_in(path: String, sub: String) -> String:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		last_error = "Couldn't read %s. Check the game is allowed to see your photos." % path.get_file()
+		return ""
+	if load_image(path, 64) == null:
+		last_error = "%s won't open. Use a JPG, PNG or WebP picture." % path.get_file()
+		return ""
+	var n := path.get_file().validate_filename()
+	if n.get_extension().to_lower() not in EXT: # some phone apps leave the extension off
+		n += ".jpg"
+	var d := dir().path_join(sub)
+	n = _free_name(d, n)
+	var f := FileAccess.open(d.path_join(n), FileAccess.WRITE)
+	if f == null or not f.store_buffer(bytes):
+		last_error = "Couldn't copy %s into the pack." % path.get_file()
+		return ""
+	return n
+
+func _retire(sub: String, file: String) -> void:
+	var d := dir().path_join("unused")
+	DirAccess.make_dir_recursive_absolute(d)
+	DirAccess.rename_absolute(dir().path_join(sub).path_join(file), d.path_join(_free_name(d, file)))
+
+## Loads by what the file really is, not its extension, and turns phone photos upright.
+func load_image(path: String, max_side: int) -> Image:
+	var b := FileAccess.get_file_as_bytes(path)
+	if b.size() < 16:
+		return null
+	var img := Image.new()
+	var err := ERR_FILE_UNRECOGNIZED
+	if b[0] == 0xFF and b[1] == 0xD8:
+		err = img.load_jpg_from_buffer(b)
+	elif b[0] == 0x89 and b[1] == 0x50:
+		err = img.load_png_from_buffer(b)
+	elif b[0] == 0x52 and b[1] == 0x49 and b[8] == 0x57:
+		err = img.load_webp_from_buffer(b)
+	elif b[0] == 0x42 and b[1] == 0x4D:
+		err = img.load_bmp_from_buffer(b)
+	if err != OK or img.is_empty():
+		return null
+	var big := maxi(img.get_width(), img.get_height())
+	if big > max_side:
+		var k := float(max_side) / big
+		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+	if b[0] == 0xFF:
+		match _exif_turn(b):
+			2: img.flip_x()
+			3: img.rotate_180()
+			4: img.flip_y()
+			5:
+				img.rotate_90(CLOCKWISE)
+				img.flip_x()
+			6: img.rotate_90(CLOCKWISE)
+			7:
+				img.rotate_90(COUNTERCLOCKWISE)
+				img.flip_x()
+			8: img.rotate_90(COUNTERCLOCKWISE)
+	return img
+
+func _exif_turn(b: PackedByteArray) -> int:
+	var i := 2
+	while i + 10 < b.size() and b[i] == 0xFF and b[i + 1] != 0xDA:
+		var length := (b[i + 2] << 8) | b[i + 3]
+		if b[i + 1] == 0xE1 and b[i + 4] == 0x45 and b[i + 5] == 0x78 and b[i + 6] == 0x69 and b[i + 7] == 0x66:
+			var t := i + 10
+			if t + 8 > b.size():
+				return 1
+			var little := b[t] == 0x49
+			var u16 := func(o: int) -> int:
+				if o + 1 >= b.size():
+					return 0
+				return b[o] | (b[o + 1] << 8) if little else (b[o] << 8) | b[o + 1]
+			var ifd: int = t + (u16.call(t + 4) | (u16.call(t + 6) << 16) if little else (u16.call(t + 4) << 16) | u16.call(t + 6))
+			for k in mini(u16.call(ifd), 200):
+				var e := ifd + 2 + k * 12
+				if u16.call(e) == 0x0112:
+					return u16.call(e + 8)
+			return 1
+		i += 2 + maxi(length, 2)
+	return 1
