@@ -98,7 +98,7 @@ body {
 	try {
 		const r = await fetch('version.txt?' + Date.now(), { cache: 'no-store' });
 		const v = r.ok ? (await r.text()).trim() : '';
-		if (/^[0-9a-f]{10}$/.test(v) && v !== '4af5b268d2' && !location.search.includes(v)) location.replace('./?v=' + v);
+		if (/^[0-9a-f]{10}$/.test(v) && v !== '0ea506bb0b' && !location.search.includes(v)) location.replace('./?v=' + v);
 	} catch (e) {}
 })();
 </script>
@@ -120,7 +120,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","mainPack":"glint-4af5b268d2.pck","experimentalVK":false,"fileSizes":{"glint-4af5b268d2.pck":3512508,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","mainPack":"glint-0ea506bb0b.pck","experimentalVK":false,"fileSizes":{"glint-0ea506bb0b.pck":3514172,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

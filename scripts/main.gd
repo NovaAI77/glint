@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 10"   # shown on screen; raise it with every build
+const VERSION := "Version 11"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -13,6 +13,9 @@ var shown_score := 0.0
 var moves := MOVES
 var energy := 0.0
 var flash := 0.0
+var _taps := 0
+var _tapped := 0
+var _test_turn := false
 var tall := false            # phone held upright, or any window taller than it is wide
 var stage := Control.new()   # 1600x900 when wide, 900 by the full height when tall
 var board := Board.new()
@@ -48,6 +51,16 @@ func _ready() -> void:
 	_ui.version = UI.label(stage, VERSION, Rect2(), 18, 600, Color("ffe2a0"))
 	_ui.version.add_theme_constant_override("outline_size", 8)
 	_ui.version.add_theme_color_override("font_outline_color", Color(.09, 0, .045, .85))
+	_ui.version.mouse_filter = MOUSE_FILTER_STOP
+	_ui.version.gui_input.connect(func(e): # three quick taps on the version number, for phones
+		if e is InputEventMouseButton and e.pressed:
+			var now := Time.get_ticks_msec()
+			_taps = _taps + 1 if now - _tapped < 600 else 1
+			_tapped = now
+			if _taps == 3:
+				_taps = 0
+				_test_turn = not _test_turn
+				_test_bomb(not _test_turn))
 	_end_card()
 	_win_bar()
 	_shows = [_ui.title, _ui.stats, _ui.side, _ui.version]
@@ -316,6 +329,8 @@ func _input(e: InputEvent) -> void:
 			_phone_preview()
 		elif e.keycode == KEY_ESCAPE:
 			_back()
+		elif e.keycode == KEY_U and not _ui.sheet.visible:
+			_test_bomb(e.shift_pressed)
 		elif e.keycode == KEY_H and not UI.phone() and not pics._namer.visible:
 			if _ui.sheet.visible:
 				pics.close()
@@ -356,6 +371,14 @@ func _sound() -> void:
 	_ui.sound.text = "Sound: on" if Sfx.on else "Sound: off"
 	Sfx.play("select")
 	_save()
+
+## Hidden: U sets off a bone in the Dogs pack, Shift+U sets off two.
+func _test_bomb(two: bool) -> void:
+	if board.busy or not board.active or Packs.hidden:
+		return
+	if not Packs.look().has("bomber"):
+		Packs.open("Dogs")
+	board.test_bomb(two)
 
 func _switch_pack(by: int) -> void:
 	if not Packs.hidden:

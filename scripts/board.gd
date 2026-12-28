@@ -324,6 +324,29 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 	move_used.emit()
 	await _resolve([b, a], logic.combo(a, b) if logic.is_combo(a, b) else {})
 
+## For testing: sets off a bomb (or two) in the middle of the board without using a move.
+func test_bomb(two: bool) -> void:
+	if busy or not active:
+		return
+	busy = true
+	choose(Vector2i(-1, -1))
+	_unhint()
+	var a := Vector2i(3, 4)
+	var b := Vector2i(4, 4)
+	for p in ([a, b] if two else [a]):
+		logic.grid[p.y][p.x] = BoardLogic.BOMB_TYPE
+		logic.spec[p.y][p.x] = BoardLogic.BOMB
+		tiles[p.y][p.x].setup(BoardLogic.BOMB_TYPE, _mats[BoardLogic.BOMB_TYPE], BoardLogic.BOMB)
+	if not two and logic.grid[b.y][b.x] == BoardLogic.BOMB_TYPE: # one was there already
+		logic.grid[b.y][b.x] = 0
+		logic.spec[b.y][b.x] = BoardLogic.PLAIN
+		tiles[b.y][b.x].setup(0, _mats[0])
+	Sfx.play("make")
+	await get_tree().create_timer(.4).timeout
+	await _slide(a, b)
+	logic.swap(a, b)
+	await _resolve([b, a], logic.combo(a, b))
+
 func _slide(a: Vector2i, b: Vector2i) -> void:
 	var ta: Tile = tiles[a.y][a.x]
 	var tb: Tile = tiles[b.y][b.x]
