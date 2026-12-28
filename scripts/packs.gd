@@ -1,14 +1,16 @@
 extends Node
 ## Picture packs. Everything lives in plain folders the player can open:
 ##   pictures/<pack name>/tiles/        up to 6 pictures, one for each tile
-##   pictures/<pack name>/background/   pictures (and .ogv videos) that take turns behind the board
+##   pictures/<pack name>/background/   pictures and videos that take turns behind the board
 ##   pictures/<pack name>/pack.json     which picture goes where, and its crop
 ## Pictures that are removed or replaced are moved to an "unused" folder, never deleted.
 signal changed
 
 const EXT := ["png", "jpg", "jpeg", "webp", "bmp"]
+const CLIPS := ["avi", "ogv"]                                  # videos the game plays
+const MOVIES := ["mp4", "mov", "webm", "mkv", "m4v", "gif"]   # videos it converts first (PC)
 const SLOTS := 6
-const BOMB := preload("res://art/bomb.svg") # kept loaded, or the tile turns white
+const BOMB := preload("res://art/bomb.jpg") # kept loaded, or the tile turns white
 ## Backgrounds that come with the game. Add a picture to art/backgrounds and list it here.
 const BUILT_IN := [
 	"res://art/backgrounds/01_club.jpg",
@@ -131,7 +133,7 @@ func reload() -> void:
 		while slots[i] == null and not files.is_empty():
 			slots[i] = _load_slot(files[0])
 			files.remove_at(0)
-	backgrounds = _files_in(dir().path_join("background"), EXT + ["ogv"])
+	backgrounds = _files_in(dir().path_join("background"), EXT + CLIPS)
 	_seen.clear()
 	save()
 	changed.emit()
@@ -186,6 +188,10 @@ func backdrop(i: int) -> Resource:
 		var v := VideoStreamTheora.new() # each player needs its own
 		v.file = key
 		return v
+	if key.get_extension().to_lower() == "avi":
+		if key not in _seen:
+			_seen[key] = MotionClip.open(key)
+		return _seen[key] if _seen[key] else load(BUILT_IN[i % BUILT_IN.size()])
 	if key not in _seen:
 		var img := load_image(key, 1920 if UI.phone() else 2560)
 		if img == null:
@@ -238,6 +244,37 @@ func add_backgrounds(paths: PackedStringArray) -> int:
 			n += 1
 	reload()
 	return n
+
+## Turns an MP4 (or similar) into a background with FFmpeg, without freezing the game.
+func add_movie(path: String) -> bool:
+	var tool := _ffmpeg()
+	if tool == "":
+		last_error = "Videos need FFmpeg. In PowerShell run: winget install Gyan.FFmpeg  Then restart the game."
+		return false
+	var pack := dir()
+	var made := pack.path_join("unused/converting.avi")
+	DirAccess.make_dir_recursive_absolute(made.get_base_dir())
+	var id := OS.create_process(tool, ["-y", "-loglevel", "error", "-i", path, "-t", "60", "-an",
+			"-vf", "scale='min(1920,iw)':-2,fps=24", "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "4", made])
+	while id > 0 and OS.is_process_running(id):
+		await get_tree().create_timer(.25, true, false, true).timeout
+	if MotionClip.open(made) == null:
+		DirAccess.remove_absolute(made)
+		last_error = "%s couldn't be converted." % path.get_file()
+		return false
+	var folder := pack.path_join("background")
+	var base := path.get_file().get_basename()
+	if FileAccess.file_exists(folder.path_join(base + ".ogv")): # an older, glitchy copy of this clip
+		DirAccess.rename_absolute(folder.path_join(base + ".ogv"), pack.path_join("unused").path_join(_free_name(pack.path_join("unused"), base + ".ogv")))
+	DirAccess.rename_absolute(made, folder.path_join(_free_name(folder, base + ".avi")))
+	reload()
+	return true
+
+func _ffmpeg() -> String:
+	var beside := OS.get_executable_path().get_base_dir().path_join("ffmpeg.exe")
+	if FileAccess.file_exists(beside):
+		return beside
+	return "ffmpeg" if OS.execute("ffmpeg", ["-version"]) == 0 else ""
 
 func remove_background(i: int) -> void:
 	if i < backgrounds.size():
@@ -310,7 +347,7 @@ func _copy_in(path: String, sub: String) -> String:
 	if bytes.is_empty():
 		last_error = "Couldn't read %s. Check the game is allowed to see your photos." % path.get_file()
 		return ""
-	var video := sub == "background" and path.get_extension().to_lower() == "ogv"
+	var video := sub == "background" and path.get_extension().to_lower() in CLIPS
 	if not video and load_image(path, 64) == null:
 		last_error = "%s won't open. Use a JPG, PNG or WebP picture." % path.get_file()
 		return ""

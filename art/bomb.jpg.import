@@ -2,28 +2,28 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2p3h7bm1p102"
-path="res://.godot/imported/bomb.svg-64c2580ac1b8bbf69486fba64ee154f3.ctex"
+uid="uid://wiwae7t8d5av"
+path="res://.godot/imported/bomb.jpg-2a10d225da5c9b2368082aa2bb661770.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/bomb.svg"
-dest_files=["res://.godot/imported/bomb.svg-64c2580ac1b8bbf69486fba64ee154f3.ctex"]
+source_file="res://art/bomb.jpg"
+dest_files=["res://.godot/imported/bomb.jpg-2a10d225da5c9b2368082aa2bb661770.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

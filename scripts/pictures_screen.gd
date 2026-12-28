@@ -8,6 +8,7 @@ var pick := 0
 var _cards: Array = []
 var _bg_card: Button
 var _bg := 0
+var _busy := false
 var _editor: Control
 var _zoom: HSlider
 var _status: Label
@@ -231,7 +232,7 @@ func _refresh() -> void:
 				Color("fff0c2") if on else Color(Board.RIMS[i], .45), 16, 5 if on else 3))
 	var own := not Packs.backgrounds.is_empty()
 	_bg = _bg % Packs.backdrop_count()
-	var video := Packs.backdrop_key(_bg).get_extension().to_lower() == "ogv"
+	var video := Packs.backdrop_key(_bg).get_extension().to_lower() in Packs.CLIPS
 	_ui.bg_video.visible = video
 	_bg_card.get_node("pic").texture = null if video else Packs.backdrop(_bg)
 	_bg_card.get_node("pic").modulate = Color.WHITE if own else Color(1, 1, 1, .5)
@@ -293,7 +294,7 @@ func _commit() -> void:
 
 # ---------------------------------------------------------------- choosing files
 func _open(many: bool, then: Callable, video := false) -> void:
-	_dialog.filters = PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp,*.bmp%s;Pictures" % (",*.ogv" if video else "")])
+	_dialog.filters = PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp,*.bmp%s;Pictures" % (",*.avi,*.ogv,*.mp4,*.mov,*.webm,*.mkv,*.m4v,*.gif" if video else "")])
 	_on_files = then
 	if UI.web():
 		WebPictures.choose(many, func(p): _on_files.call(p), _say)
@@ -316,9 +317,22 @@ func _choose_bg() -> void:
 
 func _add_bg(p: PackedStringArray) -> void:
 	Packs.last_error = ""
-	var n := Packs.add_backgrounds(p)
+	var movies := Array(p).filter(func(f): return f.get_extension().to_lower() in Packs.MOVIES)
+	if not movies.is_empty() and (_busy or UI.web() or UI.phone()):
+		_say("Still converting the last video." if _busy else "Videos only work in the PC version.")
+		return
+	var n := Packs.add_backgrounds(PackedStringArray(Array(p).filter(func(f): return f not in movies)))
+	for m in movies:
+		_busy = true
+		_say("Converting %s. You can keep playing." % m.get_file())
+		if await Packs.add_movie(m):
+			n += 1
+		_busy = false
 	_bg = maxi(0, Packs.backgrounds.size() - 1)
 	_refresh()
+	if n == 0:
+		_say(Packs.last_error)
+		return
 	_say("%d %s added. They take turns, one per level. %s" % [n, "background" if n == 1 else "backgrounds", Packs.last_error])
 
 func _several() -> void:
@@ -333,7 +347,7 @@ func _add(p: PackedStringArray) -> void:
 func _dropped(p: PackedStringArray) -> void:
 	if not is_visible_in_tree() or _namer.visible:
 		return
-	var clips := PackedStringArray(Array(p).filter(func(f): return f.get_extension().to_lower() == "ogv"))
+	var clips := PackedStringArray(Array(p).filter(func(f): return f.get_extension().to_lower() in Packs.CLIPS + Packs.MOVIES))
 	if not clips.is_empty():
 		_add_bg(clips)
 		return

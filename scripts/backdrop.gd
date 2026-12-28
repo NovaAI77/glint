@@ -32,6 +32,10 @@ func _add(res: Resource, fade: float) -> void:
 		v.volume_db = -80
 		v.loop = true
 		s = v
+	elif res is MotionClip:
+		var c := ClipPlayer.new()
+		c.setup(res)
+		s = c
 	else:
 		var t := TextureRect.new()
 		t.texture = res
@@ -67,7 +71,7 @@ func _process(dt: float) -> void:
 			pic = s.texture.get_size()
 		elif s is VideoStreamPlayer and s.get_video_texture() and s.get_video_texture().get_width() > 0:
 			pic = s.get_video_texture().get_size()
-		var still: bool = s is TextureRect or s.paused
+		var still: bool = s.paused if s is ClipPlayer or s is VideoStreamPlayer else true
 		s.set_meta("born", s.get_meta("born") + dt)
 		var t: float = s.get_meta("born")
 		var zoom := 1.0 + energy * .012
@@ -85,14 +89,15 @@ func _process(dt: float) -> void:
 	_watch_video(dt)
 
 func _watch_video(dt: float) -> void:
-	if _slides.is_empty() or not _slides[0] is VideoStreamPlayer:
+	if _slides.is_empty() or not (_slides[0] is VideoStreamPlayer or _slides[0] is ClipPlayer):
 		return
-	var v: VideoStreamPlayer = _slides[0]
+	var v := _slides[0]
 	if v.paused:
 		return
 	# Hide the join: just before the end, fade into a fresh start of the same clip.
-	var length := v.get_stream_length()
-	if length > 2.0 and v.stream_position > length - .7 and v.modulate.a > .95:
+	var length: float = v.clip.length() if v is ClipPlayer else v.get_stream_length()
+	var at: float = v.time if v is ClipPlayer else v.stream_position
+	if length > 2.0 and at > length - .7 and v.modulate.a > .95:
 		_add(Packs.backdrop(index), .6)
 		return
 	# If this PC can't keep up, hold the frame and let it drift like a still.

@@ -29,7 +29,7 @@ Click **Change pictures** in the game, or put files in:
 - `pictures/<pack name>/tiles` for up to 6 tile pictures
 - `pictures/<pack name>/background` for as many backgrounds as you like, one per level
 
-Backgrounds can also be `.ogv` videos on PC. `tools/Add video background.bat` converts MP4s (it needs FFmpeg).
+On PC, backgrounds can be videos too: add an MP4 in **Change pictures** and the game converts it with FFmpeg (`winget install Gyan.FFmpeg`).
 
 Finish a level and the tiles fall away to show the background.
 
