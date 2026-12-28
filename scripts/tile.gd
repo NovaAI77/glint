@@ -4,6 +4,7 @@ extends Node2D
 const QUAD := 116.0
 var type := 0
 var special := 0
+var phase := randf() # so tiles do their little acts at different times
 var _mark: Node2D
 
 func setup(t: int, mat: Material, kind := 0) -> void:
@@ -27,7 +28,7 @@ func _process(_dt: float) -> void:
 	_mark.queue_redraw()
 
 func _draw() -> void:
-	draw_texture_rect(Packs.texture(type), Rect2(-QUAD / 2, -QUAD / 2, QUAD, QUAD), false)
+	draw_texture_rect(Packs.texture(type), Rect2(-QUAD / 2, -QUAD / 2, QUAD, QUAD), false, Color(phase, 0, 0))
 
 func _draw_mark() -> void:
 	var t := Time.get_ticks_msec() * .001

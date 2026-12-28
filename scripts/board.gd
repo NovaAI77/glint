@@ -19,6 +19,8 @@ var chosen := Vector2i(-1, -1)
 var _press := Vector2i(-1, -1)
 var _press_at := Vector2.ZERO
 var _idle := 0.0
+var _hop := 1.0
+var _wins := 0
 var _hint: Array = []
 var _mats: Array = []
 var _layer := Node2D.new()
@@ -57,8 +59,11 @@ func _ready() -> void:
 	add_child(_fx)
 	_ring.draw.connect(_draw_ring)
 	Packs.changed.connect(refresh)
+	refresh()
 
 func refresh() -> void:
+	for i in _mats.size(): # built-in pictures have their own acts, own pictures just lean in
+		_mats[i].set_shader_parameter("act", i if i >= 6 or Packs.hidden or Packs.slots[i] == null else -1)
 	for row in tiles:
 		for t in row:
 			if t:
@@ -124,21 +129,77 @@ func fall_away() -> void:
 	tiles = []
 	var tw := create_tween().set_parallel()
 	tw.tween_property(self, "self_modulate:a", 0.0, .7).set_delay(.5)
+	var mid := Vector2.ONE * SIZE / 2
+	var style := _wins % 3 # tumble, burst, swirl, then round again
+	_wins += 1
 	for t in all:
-		var row_from_bottom: float = N - 1 - floorf(t.position.y / CELL)
-		var wait := row_from_bottom * .085 + randf() * .22
-		var time := randf_range(.85, 1.15)
+		var at: Vector2 = t.position
+		var out: Vector2 = at - mid
 		var side := randf_range(-1, 1)
-		t.z_index = int(row_from_bottom)
-		tw.tween_property(t, "rotation", side * .12, .12).set_delay(maxf(0, wait - .12))
-		tw.tween_property(t, "position:y", t.position.y + drop, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(t, "position:x", t.position.x + side * 170, time).set_delay(wait)
-		tw.tween_property(t, "rotation", side * randf_range(1.5, 4.0), time).set_delay(wait)
+		var wait := 0.0
+		if style == 0:
+			var row_from_bottom: float = N - 1 - floorf(at.y / CELL)
+			var time := randf_range(.85, 1.15)
+			wait = row_from_bottom * .085 + randf() * .22
+			t.z_index = int(row_from_bottom)
+			tw.tween_property(t, "rotation", side * .12, .12).set_delay(maxf(0, wait - .12))
+			tw.tween_property(t, "position:y", at.y + drop, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_property(t, "position:x", at.x + side * 170, time).set_delay(wait)
+			tw.tween_property(t, "rotation", side * randf_range(1.5, 4.0), time).set_delay(wait)
+		elif style == 1: # everything draws in, then bursts out and drops
+			wait = .42 + randf() * .06
+			tw.tween_property(t, "position", mid + out * .8, .4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+			var up := randf_range(120, 420)
+			tw.tween_property(t, "position:x", at.x + out.x * randf_range(1.2, 2.4) + side * 120, 1.25).set_delay(wait).set_ease(Tween.EASE_OUT)
+			tw.tween_property(t, "position:y", at.y + out.y * .4 - up, .42).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(t, "position:y", at.y + drop, .85).set_delay(wait + .42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_property(t, "rotation", side * 7, 1.27).set_delay(wait)
+		else: # a whirlpool
+			wait = (1 - out.length() / (SIZE * .75)) * .35
+			tw.tween_method(func(k: float):
+				t.position = mid + out.rotated(k * k * 5.5) * (1 - k * k * k)
+				t.rotation = k * k * 6
+				t.scale = Vector2.ONE * (1 - .85 * k * k), 0.0, 1.0, 1.3).set_delay(wait)
+			tw.tween_property(t, "modulate:a", 0.0, .15).set_delay(wait + 1.18)
 		if randf() < .3:
-			tw.tween_callback(_burst.bind(t.position, RIMS[t.type])).set_delay(wait)
+			tw.tween_callback(_burst.bind(at, RIMS[t.type])).set_delay(wait)
+	tw.tween_callback(_confetti).set_delay(1.3 if style == 2 else .5)
+	if style:
+		tw.tween_callback(Sfx.play.bind("boom")).set_delay(.42 if style == 1 else 1.4)
 	await tw.finished
 	for t in all:
 		t.queue_free()
+
+func _confetti() -> void:
+	var view := get_viewport_rect().size
+	var p := CPUParticles2D.new()
+	p.top_level = true
+	p.position = Vector2(view.x / 2, -30)
+	p.z_index = 7
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(view.x / 2, 10)
+	p.amount = 70 if UI.phone() else 170
+	p.lifetime = 4.5
+	p.one_shot = true
+	p.explosiveness = .45
+	p.direction = Vector2.DOWN
+	p.spread = 25
+	p.gravity = Vector2(0, 150)
+	p.initial_velocity_min = 80
+	p.initial_velocity_max = 320
+	p.angular_velocity_min = -420
+	p.angular_velocity_max = 420
+	p.angle_max = 360
+	p.scale_amount_min = 7
+	p.scale_amount_max = 15
+	var tones := Gradient.new()
+	tones.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	tones.colors = PackedColorArray([RIMS[0], RIMS[1], Color("fff0c2"), RIMS[3], RIMS[2]])
+	tones.offsets = PackedFloat32Array([0, .25, .5, .7, .85])
+	p.color_initial_ramp = tones
+	add_child(p)
+	p.emitting = true
+	p.finished.connect(p.queue_free)
 
 func _new_tile(type: int) -> Tile:
 	var t := Tile.new()
@@ -148,8 +209,8 @@ func _new_tile(type: int) -> Tile:
 
 func _fall(tw: Tween, t: Node2D, to: Vector2, time: float, wait := 0.0) -> void:
 	tw.tween_property(t, "position", to, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(t, "scale", Vector2(1.12, .86), .06).set_delay(wait + time)
-	tw.tween_property(t, "scale", Vector2.ONE, .2).set_delay(wait + time + .06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(t, "scale", Vector2(1.2, .76), .06).set_delay(wait + time)
+	tw.tween_property(t, "scale", Vector2.ONE, .34).set_delay(wait + time + .06).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 # ---------------------------------------------------------------- mouse
 func _unhandled_input(e: InputEvent) -> void:
@@ -203,8 +264,29 @@ func _process(dt: float) -> void:
 		_idle = 0
 		return
 	_idle += dt
+	_hop -= dt
+	if _hop <= 0:
+		_hop = randf_range(.5, 1.4)
+		_fidget(tiles[randi() % N][randi() % N])
 	if _idle > 7 and _hint.is_empty():
 		_hint = logic.find_move()
+
+## A small wobble, hop or squash, so the board never looks frozen.
+func _fidget(t: Tile) -> void:
+	var tw := t.create_tween()
+	t.z_index = 1
+	match randi() % 3:
+		0:
+			for a in [.13, -.11, .07, 0.0]:
+				tw.tween_property(t, "rotation", a, .09).set_trans(Tween.TRANS_SINE)
+		1:
+			tw.tween_property(t, "scale", Vector2(1.1, .88), .09)
+			tw.tween_property(t, "scale", Vector2(.94, 1.12), .1)
+			tw.tween_property(t, "scale", Vector2.ONE, .3).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		2:
+			tw.tween_property(t, "scale", Vector2.ONE * 1.12, .14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(t, "scale", Vector2.ONE, .2)
+	tw.tween_callback(func(): t.z_index = 0)
 
 func _unhint() -> void:
 	_hint = []
@@ -248,6 +330,14 @@ func _slide(a: Vector2i, b: Vector2i) -> void:
 	tiles[a.y][a.x] = tb
 	tiles[b.y][b.x] = ta
 	ta.z_index = 1
+	for t in [ta, tb]: # stretch into the move, then settle
+		var long := Vector2(1.2, .84) if a.y == b.y else Vector2(.84, 1.2)
+		var st := create_tween()
+		t.rotation = 0
+		st.tween_property(t, "scale", long, .08)
+		st.tween_property(t, "scale", Vector2.ONE, .26).set_delay(.05).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_streak(a, b, RIMS[ta.type])
+	_streak(b, a, RIMS[tb.type])
 	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(ta, "position", pos_of(b), .17)
 	tw.tween_property(tb, "position", pos_of(a), .17)
@@ -356,6 +446,16 @@ func _drop() -> void:
 			t.position = pos_of(Vector2i(f[0], f[1]))
 		tiles[to.y][to.x] = t
 		_fall(drop, t, pos_of(to), .12 + .045 * (f[2] - f[1]), f[0] * .008)
+	# Whatever a column lands on takes the knock.
+	var landed := {}
+	for f in falls:
+		landed[f[0]] = maxi(landed.get(f[0], 0), f[2])
+	for c in landed:
+		for r in range(landed[c] + 1, mini(N, landed[c] + 4)):
+			var under: Tile = tiles[r][c]
+			var give: float = .9 + .03 * (r - landed[c])
+			drop.tween_property(under, "scale", Vector2(2 - give, give), .06).set_delay(.2 + r * .012)
+			drop.tween_property(under, "scale", Vector2.ONE, .3).set_delay(.27 + r * .012).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await drop.finished
 	Sfx.play("land", randf_range(.9, 1.1))
 
@@ -367,6 +467,14 @@ func _shatter(t: Tile, push: Vector2) -> void:
 	if _fx.get_child_count() < (40 if UI.phone() else 110):
 		_burst(t.position, RIMS[t.type])
 	t.queue_free()
+
+func _streak(from: Vector2i, to: Vector2i, tint: Color) -> void:
+	var e := Fx.new()
+	e.kind = "streak"
+	e.position = pos_of(from)
+	e.to = pos_of(to) - pos_of(from)
+	e.tint = tint
+	_fx.add_child(e)
 
 func _effect(f: Dictionary) -> void:
 	var e := Fx.new()

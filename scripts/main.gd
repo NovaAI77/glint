@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 6"   # shown on screen; raise it with every build
+const VERSION := "Version 7"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -12,6 +12,7 @@ var score := 0
 var shown_score := 0.0
 var moves := MOVES
 var energy := 0.0
+var flash := 0.0
 var tall := false            # phone held upright, or any window taller than it is wide
 var stage := Control.new()   # 1600x900 when wide, 900 by the full height when tall
 var board := Board.new()
@@ -210,7 +211,7 @@ func _backdrop() -> void:
 	if UI.phone():
 		_lights.material.set_shader_parameter("beams", 4)
 		_lights.material.set_shader_parameter("bokeh", 9)
-		_lights.material.set_shader_parameter("haze", 0.0)
+		_lights.material.set_shader_parameter("detail", 2)
 	for n in [_base, backdrop, _lights]:
 		n.set_anchors_preset(PRESET_FULL_RECT)
 		n.mouse_filter = MOUSE_FILTER_IGNORE
@@ -408,6 +409,8 @@ func _show() -> void:
 func _scored(points: int, chain: int) -> void:
 	score += points
 	energy = minf(energy + .25 * chain, 2.2)
+	if chain >= 2:
+		flash = minf(1.0, .3 + chain * .12)
 
 func _settled() -> void:
 	if score >= target():
@@ -462,8 +465,10 @@ func _toast(t: String) -> void:
 func _process(dt: float) -> void:
 	energy = move_toward(energy, 0, dt * .6)
 	_lights.material.set_shader_parameter("energy", energy)
-	_lights.material.set_shader_parameter("dim", lerpf(.75, .3, backdrop.reveal))
-	backdrop.energy = energy
+	_lights.material.set_shader_parameter("dim", lerpf(.75, .5, backdrop.reveal))
+	backdrop.energy = energy + flash * 2.0
+	flash = move_toward(flash, 0, dt * 1.8)
+	_lights.material.set_shader_parameter("flash", flash * flash)
 	shown_score = lerpf(shown_score, score, 1 - exp(-10 * dt))
 	_ui.score.text = str(roundi(shown_score))
 	_ui.fill.size.x = _ui.bar.size.x * clampf(shown_score / target(), 0, 1)

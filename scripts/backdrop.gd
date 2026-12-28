@@ -9,6 +9,8 @@ var index := 0
 var _key := ""
 var _slides: Array[Control] = []
 var _slow := 0.0
+var _cam := Vector2.ZERO
+var _push := 0.0            # slow move in while the picture is on show
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -41,6 +43,10 @@ func _add(res: Resource, fade: float) -> void:
 		t.texture = res
 		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		t.stretch_mode = TextureRect.STRETCH_SCALE
+		t.material = ShaderMaterial.new()
+		t.material.shader = preload("res://shaders/room.gdshader")
+		# Rooms take a strong effect. People would look bent, so own pictures get less.
+		t.material.set_shader_parameter("depth", .055 if _key.begins_with("res://") else .02)
 		s = t
 	s.mouse_filter = MOUSE_FILTER_IGNORE
 	s.set_meta("born", randf() * 40.0)
@@ -65,7 +71,14 @@ func _process(dt: float) -> void:
 	var light := lerpf(dim, 1.0, reveal)
 	self_modulate = Color.WHITE
 	modulate = Color(light, light * lerpf(.94, 1, reveal), light * lerpf(.97, 1, reveal))
+	_push = clampf(_push + dt * .012, 0, .09) if reveal > .5 else 0.0
+	var look := Vector2(sin(Time.get_ticks_msec() * .00031), cos(Time.get_ticks_msec() * .00023) * .5)
+	if not UI.phone(): # on a computer the view leans toward the mouse
+		look = look * .4 + ((get_local_mouse_position() / size).clamp(Vector2.ZERO, Vector2.ONE) - Vector2(.5, .5)) * 1.3
+	_cam = _cam.lerp(look, 1 - exp(-3 * dt))
 	for s in get_children():
+		if s.material is ShaderMaterial:
+			s.material.set_shader_parameter("cam", _cam)
 		var pic := Vector2(16, 9)
 		if s is TextureRect and s.texture:
 			pic = s.texture.get_size()
@@ -77,7 +90,7 @@ func _process(dt: float) -> void:
 		var zoom := 1.0 + energy * .012
 		if still:
 			zoom += .055 + .045 * sin(t * .16)
-		zoom = lerpf(zoom, 1.0 + (.02 + .02 * sin(t * .16) if still else 0.0), reveal)
+		zoom = lerpf(zoom, 1.0 + (.05 + _push if still else _push * .5), reveal)
 		s.size = pic * maxf(size.x / pic.x, size.y / pic.y) * zoom
 		var spare: Vector2 = s.size - size
 		var at := Vector2(.5, .5)
