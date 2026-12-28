@@ -24,7 +24,9 @@ void fragment() {
 		if (length(c - mid) < 0.452) { c = mid + rot(c - mid, -12.566 * spin); }
 	}
 	vec2 uv = clamp(c + 0.5, 0.0, 1.0);
-	vec3 col = texture(TEXTURE, uv).rgb;
+	// Ask for detail by the tile's size, not the turned picture, or the record's edge gets specks.
+	vec2 g = p / (H * 2.0);
+	vec3 col = textureGrad(TEXTURE, uv, dFdx(g), dFdy(g)).rgb;
 	col *= 1.0 - 0.45 * smoothstep(-0.10, 0.0, d);
 	col += vec3(0.13) * smoothstep(0.0, -0.42, p.y + 0.05) * step(p.y, 0.0);
 	float w = (wp.x + wp.y) / 500.0 - fract(TIME * 0.08) * 14.0 + 1.5;
