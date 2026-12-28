@@ -55,22 +55,14 @@ static func _got(args: Array) -> void:
 	var result = JSON.parse_string(str(args[0]))
 	if not result is Dictionary:
 		return
-	var tmp := OS.get_user_data_dir().path_join("incoming")
-	DirAccess.make_dir_recursive_absolute(tmp)
 	var paths := PackedStringArray()
 	for item in result.out:
 		var base: String = str(item.name).get_basename().validate_filename()
-		var path := tmp.path_join((base if base != "" else "picture") + ".jpg")
-		if path in paths:
-			path = tmp.path_join("%s (%d).jpg" % [base, paths.size() + 1])
-		var f := FileAccess.open(path, FileAccess.WRITE)
-		if f:
-			f.store_buffer(Marshalls.base64_to_raw(item.data))
-			f.close()
-			paths.append(path)
+		var path := "incoming/%d/%s.jpg" % [paths.size(), base if base != "" else "picture"]
+		Packs.incoming[path] = Marshalls.base64_to_raw(item.data)
+		paths.append(path)
 	if not paths.is_empty():
 		_then.call(paths)
-	for p in paths:
-		DirAccess.remove_absolute(p)
+	Packs.incoming.clear()
 	if not result.bad.is_empty():
 		_say.call("%s won't open in this browser. Try a JPG or PNG." % ", ".join(result.bad))

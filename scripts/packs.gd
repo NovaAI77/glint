@@ -14,6 +14,8 @@ var slots: Array = []          # each is null or {file, zoom, x, y, img, full, t
 var background: Texture2D
 var background_file := ""
 var last_error := ""
+var incoming := {}             # pictures handed over by a browser: name -> bytes
+var _sync := 0
 var _defaults: Array = []
 
 func _ready() -> void:
@@ -142,6 +144,23 @@ func save() -> void:
 	if f:
 		f.store_string(JSON.stringify({"slots": out}, "\t"))
 
+	if UI.web():
+		_keep()
+
+## Browsers save in the background, and a save that overlaps another change can fail.
+## So ask for it again once things have gone quiet.
+func _keep() -> void:
+	_sync += 1
+	var mine := _sync
+	for wait in [.5, 2.0, 5.0]:
+		await get_tree().create_timer(wait).timeout
+		if mine != _sync:
+			return
+		JavaScriptBridge.force_fs_sync()
+
+func _bytes(path: String) -> PackedByteArray:
+	return incoming[path] if path in incoming else FileAccess.get_file_as_bytes(path)
+
 func texture(i: int) -> Texture2D:
 	return _defaults[i] if slots[i] == null else slots[i].tex
 
@@ -249,7 +268,7 @@ func _free_name(d: String, n: String) -> String:
 	return n
 
 func _copy_in(path: String, sub: String) -> String:
-	var bytes := FileAccess.get_file_as_bytes(path)
+	var bytes := _bytes(path)
 	if bytes.is_empty():
 		last_error = "Couldn't read %s. Check the game is allowed to see your photos." % path.get_file()
 		return ""
@@ -274,7 +293,7 @@ func _retire(sub: String, file: String) -> void:
 
 ## Loads by what the file really is, not its extension, and turns phone photos upright.
 func load_image(path: String, max_side: int) -> Image:
-	var b := FileAccess.get_file_as_bytes(path)
+	var b := _bytes(path)
 	if b.size() < 16:
 		return null
 	var img := Image.new()
