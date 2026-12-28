@@ -230,7 +230,7 @@ func _built_in_bg(i: int) -> Array:
 
 ## Where the subject is, for screens too narrow to show the whole picture.
 func backdrop_focus(i: int) -> float:
-	return .5 if _own_backgrounds() else _built_in_bg(i)[1]
+	return .38 if _own_backgrounds() else _built_in_bg(i)[1] # people in them usually stand left of the middle
 
 ## A Texture2D or a VideoStream. Pictures that won't open fall back to a built-in one.
 func backdrop(i: int) -> Resource:

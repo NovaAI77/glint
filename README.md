@@ -12,6 +12,14 @@ Pictures you add there stay in that browser. They are never uploaded.
 
 Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, F11 switches full screen, and H swaps your pictures for the built-in tiles until you press it again.
 
+## Modes
+
+- **Classic:** reach the target score before you run out of moves
+- **Rush:** 60 seconds, and big matches add time
+- **Reveal:** clear every spot to uncover the picture
+
+Top 10 scores for each mode are kept on your device.
+
 ## Special tiles
 
 | Match | You get | What it does |

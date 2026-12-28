@@ -43,6 +43,22 @@ static func dress(b: Button, tint: Color, icon := "") -> void:
 	b.draw.connect(d._state)
 	d._fit()
 
+## A second, smaller line of text under the button's own.
+static func subtitle(b: Button) -> Label:
+	var l := UI.label(b, "", Rect2(), 18, 600, Color("fff0f6"))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = MOUSE_FILTER_IGNORE
+	l.add_theme_constant_override("outline_size", 7)
+	l.add_theme_color_override("font_outline_color", Color(.17, 0, .09, .85))
+	return l
+
+static func place_subtitle(b: Button, l: Label, px: int) -> void:
+	l.add_theme_font_size_override("font_size", px)
+	UI.put(l, 0, b.size.y * .56, b.size.x, px * 1.5)
+	UI.put.call_deferred(l, 0, b.size.y * .56, b.size.x, px * 1.5)
+	for s in ["normal", "hover", "disabled", "pressed", "hover_pressed"]:
+		b.get_theme_stylebox(s).content_margin_bottom = b.size.y * .36
+
 func _fit() -> void:
 	size = _b.size
 	material.set_shader_parameter("size", size)

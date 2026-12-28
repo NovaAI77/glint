@@ -4,6 +4,7 @@ extends Control
 ## on top do the moving) and slowly moves in once a level is won. Videos loop,
 ## and changing from one to the next is a soft fade.
 var reveal := 0.0            # 0 while playing, 1 when the level is won and the picture is on show
+var alpha := 1.0             # 0 hides it (Reveal keeps the picture under the tiles)
 var dim := .72               # brightness while playing
 var index := 0
 var _key := ""
@@ -65,7 +66,8 @@ func _add(res: Resource, fade: float) -> void:
 func _process(dt: float) -> void:
 	var light := lerpf(dim, 1.0, reveal)
 	self_modulate = Color.WHITE
-	modulate = Color(light, light * lerpf(.94, 1, reveal), light * lerpf(.97, 1, reveal))
+	modulate = Color(light, light * lerpf(.94, 1, reveal), light * lerpf(.97, 1, reveal), alpha)
+	visible = alpha > .01
 	_push = clampf(_push + dt * .014 * reveal, 0, .12) if reveal > .5 else move_toward(_push, 0, dt * .15)
 	for s in get_children():
 		var pic := Vector2(16, 9)

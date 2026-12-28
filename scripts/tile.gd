@@ -8,6 +8,10 @@ var spin := 0.0: # 0 to 1 takes the record round twice
 	set(v):
 		spin = v
 		queue_redraw()
+var ghost := 0.0: # 1 lets the picture behind show through
+	set(v):
+		ghost = v
+		queue_redraw()
 var _mark: Node2D
 
 func setup(t: int, mat: Material, kind := 0) -> void:
@@ -31,7 +35,7 @@ func _process(_dt: float) -> void:
 	_mark.queue_redraw()
 
 func _draw() -> void:
-	draw_texture_rect(Packs.texture(type), Rect2(-QUAD / 2, -QUAD / 2, QUAD, QUAD), false, Color(spin, 0, 0))
+	draw_texture_rect(Packs.texture(type), Rect2(-QUAD / 2, -QUAD / 2, QUAD, QUAD), false, Color(spin, ghost, 0))
 
 func _draw_mark() -> void:
 	var t := Time.get_ticks_msec() * .001

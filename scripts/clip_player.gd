@@ -28,7 +28,7 @@ func _unpack(i: int) -> void:
 		_next = Image.create_empty(16, 9, false, Image.FORMAT_RGB8)
 
 func _process(dt: float) -> void:
-	if paused:
+	if paused or not is_visible_in_tree():
 		return
 	time = fmod(time + dt, clip.length())
 	if _task >= 0:

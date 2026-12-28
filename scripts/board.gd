@@ -3,6 +3,7 @@ extends Node2D
 ## Draws the board, handles the mouse and plays out each move.
 signal scored(points: int, chain: int)
 signal move_used
+signal bonus(made: int, chain: int)
 signal settled
 signal message(text: String)
 
@@ -23,6 +24,12 @@ var _idle := 0.0
 var _hop := 5.0
 var _wins := 0
 var _hint: Array = []
+## Reveal mode: how many times each spot still needs clearing. Empty in the other modes.
+var cover: Array = []
+const NEARLY := 12 # with this few spots left, every match throws a spark at one more
+var peek := Backdrop.new() # the picture under the tiles
+var _lid := Node2D.new()   # what hides it
+var _frames := Node2D.new() # marks spots that need clearing twice
 var _mats: Array = []
 var _layer := Node2D.new()
 var _clip := Control.new() # new tiles fall in from behind the top edge
@@ -53,9 +60,17 @@ func _ready() -> void:
 	_clip.position = Vector2(-8, -8)
 	_clip.size = Vector2.ONE * (SIZE + 16)
 	_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	peek.size = Vector2.ONE * SIZE
+	peek.dim = 1.0
+	peek.alpha = 0.0
+	add_child(peek)
+	add_child(_lid)
+	_lid.draw.connect(_draw_lid)
 	add_child(_clip)
 	_layer.position = Vector2(8, 8)
 	_clip.add_child(_layer)
+	add_child(_frames)
+	_frames.draw.connect(_draw_frames)
 	add_child(_ring)
 	add_child(_fx)
 	_ring.draw.connect(_draw_ring)
@@ -98,6 +113,9 @@ func start() -> void:
 	Engine.time_scale = 1
 	_clip.clip_contents = true
 	self_modulate.a = 1
+	_lid.modulate.a = 1
+	_lid.queue_redraw()
+	_frames.queue_redraw()
 	logic.fill()
 	tiles = []
 	for r in N:
@@ -129,6 +147,7 @@ func fall_away() -> void:
 	tiles = []
 	var tw := create_tween().set_parallel()
 	tw.tween_property(self, "self_modulate:a", 0.0, .7).set_delay(.5)
+	tw.tween_property(peek, "alpha", 0.0, .8).set_delay(.6)
 	var mid := Vector2.ONE * SIZE / 2
 	var style := _wins % 3 # tumble, burst, swirl, then round again
 	_wins += 1
@@ -269,7 +288,7 @@ func _process(dt: float) -> void:
 		_hop = randf_range(8, 14)
 		_spin_a_record()
 	if _idle > 7 and _hint.is_empty():
-		_hint = logic.find_move()
+		_hint = _best_move() if not cover.is_empty() else logic.find_move()
 
 func _record_showing() -> bool:
 	return Packs.look().record and Packs.shows_default(RECORD)
@@ -366,6 +385,7 @@ func _slide(a: Vector2i, b: Vector2i) -> void:
 	tw.tween_property(tb, "position", pos_of(a), .17)
 	await tw.finished
 	ta.z_index = 0
+	_ghosts()
 
 ## Plays rounds of clearing, falling and refilling until nothing more lines up.
 func _resolve(pivots: Array, first := {}) -> void:
@@ -445,6 +465,10 @@ func _play_round(s: Dictionary, chain: int) -> void:
 			tw.tween_property(t, "scale", Vector2.ONE * 1.14, .08).set_delay(wait)
 			tw.tween_property(t, "modulate", Color(2.2, 2.2, 2.2), .08).set_delay(wait)
 			tw.tween_callback(_shatter.bind(t, pos_of(p) - (mid / maxi(1, hits.find(p) + 1)))).set_delay(wait + .08)
+	if not cover.is_empty():
+		for p in hits:
+			tw.tween_callback(_uncover.bind(p)).set_delay(s.delay[p] + (.34 if soaked and p in s.wet else .1))
+		tw.tween_callback(_spark).set_delay(last + .14)
 	logic.apply(s)
 	for m in s.make:
 		var t := _new_tile(m.type)
@@ -458,6 +482,7 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		tw.tween_callback(func(): t.z_index = 0).set_delay(.46)
 	_popup(mid / hits.size(), points, chain)
 	scored.emit(points, chain + mini(s.fx.size(), 5))
+	bonus.emit(s.make.size(), chain)
 	if chain >= 3:
 		_shout(chain)
 	if chain >= 3 or not s.fx.is_empty():
@@ -516,6 +541,111 @@ func _speak(hits: Array, chain: int, big: bool) -> void:
 	if who >= 0:
 		Sfx.speak(who)
 
+# ---------------------------------------------------------------- Reveal mode
+## twice: how many spots need clearing two times. An empty board means another mode.
+func set_cover(on: bool, twice := 0, pattern := 0) -> void:
+	cover = []
+	peek.alpha = 1.0 if on else 0.0
+	if on:
+		var order := range(N * N)
+		order.sort_custom(func(a, b): return _rank(a, pattern) < _rank(b, pattern))
+		for r in N:
+			var row := []
+			row.resize(N)
+			row.fill(1)
+			cover.append(row)
+		for i in mini(twice, N * N):
+			cover[order[i] / N][order[i] % N] = 2
+	_lid.queue_redraw()
+	_frames.queue_redraw()
+
+func _rank(i: int, pattern: int) -> float: # lays the double spots out in a shape
+	var p := Vector2(i % N - 3.5, i / N - 3.5)
+	match pattern % 4:
+		0: return p.length()
+		1: return minf(absf(p.x), absf(p.y)) + p.length() * .01
+		2: return absf(absf(p.x) - absf(p.y)) + p.length() * .01
+	return -maxf(absf(p.x), absf(p.y)) + p.length() * .01
+
+func covered() -> int:
+	var n := 0
+	for row in cover:
+		for v in row:
+			n += v
+	return n
+
+func _uncover(p: Vector2i) -> void:
+	if cover.is_empty() or cover[p.y][p.x] == 0:
+		return
+	cover[p.y][p.x] -= 1
+	_lid.queue_redraw()
+	_frames.queue_redraw()
+	var f := ColorRect.new()
+	f.color = Color(1, .93, .7, .85) if cover[p.y][p.x] == 0 else Color(1, .5, .75, .6)
+	f.size = Vector2.ONE * CELL
+	f.position = Vector2(p) * CELL
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ring.add_child(f)
+	var tw := f.create_tween()
+	tw.tween_property(f, "color:a", 0.0, .45)
+	tw.tween_callback(f.queue_free)
+
+func _spark() -> void:
+	var left := []
+	for r in N:
+		for c in N:
+			if cover[r][c] > 0:
+				left.append(Vector2i(c, r))
+	if left.is_empty() or covered() > NEARLY:
+		return
+	var p: Vector2i = left.pick_random()
+	_effect({"kind": "blast", "at": p, "to": p})
+	_uncover(p)
+
+func _ghosts() -> void:
+	for r in N:
+		for c in N:
+			var t: Tile = tiles[r][c]
+			var want := 1.0 if not cover.is_empty() and cover[r][c] == 0 else 0.0
+			if t and t.ghost != want:
+				t.create_tween().tween_property(t, "ghost", want, .2)
+
+func _best_move() -> Array:
+	var best := []
+	var top := -1.0
+	for m in logic.all_moves():
+		var v := 9.0 + randf()
+		if not logic.is_combo(m[0], m[1]):
+			logic.swap(m[0], m[1])
+			v = randf() * .5
+			for p in logic.matches():
+				v += 1.1 if cover[p.y][p.x] > 0 else .1
+			logic.swap(m[0], m[1])
+		if v > top:
+			top = v
+			best = m
+	return best
+
+func _draw_lid() -> void:
+	for r in cover.size():
+		for c in N:
+			if cover[r][c] > 0:
+				_lid.draw_rect(Rect2(c * CELL, r * CELL, CELL + .5, CELL + .5), Color(.085, .015, .05, .985))
+
+func _draw_frames() -> void:
+	for r in cover.size():
+		for c in N:
+			if cover[r][c] < 2:
+				continue
+			var a := Vector2(c, r) * CELL + Vector2.ONE * 5
+			var s := CELL - 10
+			for q in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]: # gold corners
+				var at: Vector2 = a + q * s
+				var d := Vector2(1 - q.x * 2, 1 - q.y * 2)
+				var pts := PackedVector2Array([at + Vector2(0, d.y * 26), at, at + Vector2(d.x * 26, 0)])
+				_frames.draw_polyline(pts, Color(.18, .05, .02), 11)
+				_frames.draw_polyline(pts, Color("ffd25e"), 6)
+
 func _drop() -> void:
 	var falls := logic.collapse()
 	var drop := create_tween().set_parallel()
@@ -542,6 +672,7 @@ func _drop() -> void:
 			drop.tween_property(under, "scale", Vector2(2 - give, give), .06).set_delay(.2 + r * .012)
 			drop.tween_property(under, "scale", Vector2.ONE, .3).set_delay(.27 + r * .012).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await drop.finished
+	_ghosts()
 	Sfx.play("land", randf_range(.9, 1.1))
 
 func _shatter(t: Tile, push: Vector2) -> void:

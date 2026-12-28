@@ -3,10 +3,12 @@ shader_type canvas_item;
 uniform vec4 rim : source_color = vec4(1.0, 0.2, 0.5, 1.0);
 uniform bool record = false; // the built-in record, which can spin
 varying vec2 wp;
+varying float ghost;
 varying float spin; // how far round the record is, passed in through the vertex colour
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 	spin = COLOR.r;
+	ghost = COLOR.g;
 }
 float box(vec2 p, float h, float r) {
 	vec2 q = abs(p) - (h - r);
@@ -36,5 +38,5 @@ void fragment() {
 	col = mix(col, rc, edge);
 	float inside = 1.0 - smoothstep(-aa, aa, d);
 	float glow = exp(-max(d, 0.0) * 42.0) * 0.45 * (1.0 - smoothstep(0.045, 0.07, d));
-	COLOR = vec4(mix(rim.rgb, col, inside), max(inside, glow));
+	COLOR = vec4(mix(rim.rgb, col, inside), max(inside * (1.0 - ghost * 0.60 * (1.0 - edge)), glow));
 }

@@ -1,13 +1,25 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 12"   # shown on screen; raise it with every build
+const VERSION := "Version 13"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
+const RUSH_TIME := 60.0
+const MOVE_BONUS := {"classic": 50, "reveal": 100} # points for each move left over
 
+var mode := "classic"
+var playing := false        # false while the title screen is up
 var level := 1
-var best := 1
+var time_left := 0.0        # Rush
+var run := ""               # names this run on the score list
+## Where the player is in each mode with levels.
+var progress := {"classic": {"level": 1, "best": 1, "total": 0, "run": ""}, "reveal": {"level": 1, "best": 1, "total": 0, "run": ""}}
+var title: TitleScreen
+var list: ScoresScreen
+var name_box: NameBox
+var _tick := 0
+var _toasting: Tween
 var score := 0
 var shown_score := 0.0
 var moves := MOVES
@@ -64,28 +76,45 @@ func _ready() -> void:
 	_end_card()
 	_win_bar()
 	_shows = [_ui.title, _ui.stats, _ui.side, _ui.version]
+	title = TitleScreen.new()
+	stage.add_child(title)
+	title.play.connect(begin)
+	title.restart.connect(_start_over)
+	title.scores.connect(func(): list.open(mode))
+	title.pictures.connect(_open_pics)
+	title.sound.connect(func(): _sound(); _update_title())
+	list = ScoresScreen.new()
+	stage.add_child(list)
+	list.rename.connect(func(): name_box.ask(stage.size, list.refresh))
 	var sheet := UI.shade(stage)
 	pics = PicturesScreen.new()
 	sheet.add_child(pics)
 	sheet.hide()
-	pics.closed.connect(func(): sheet.hide(); board.active = not _end.visible and not _win.visible)
+	pics.closed.connect(func(): sheet.hide(); board.active = playing and not _end.visible and not _win.visible)
 	_ui.sheet = sheet
+	name_box = NameBox.new()
+	stage.add_child(name_box)
 	board.scored.connect(_scored)
 	board.move_used.connect(func(): moves -= 1; _show())
+	board.bonus.connect(_bonus)
 	board.settled.connect(_settled)
 	board.message.connect(_toast)
 	Packs.changed.connect(_pack_changed)
 	_pack_changed()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
-	level = maxi(1, int(cfg.get_value("game", "level", 1)))
-	best = maxi(level, int(cfg.get_value("game", "best", 1)))
+	for m in progress: # Classic keeps the names it had before there were modes
+		var pre: String = "" if m == "classic" else "reveal_"
+		for k in progress[m]:
+			progress[m][k] = cfg.get_value("game", pre + k, progress[m][k])
+		progress[m].level = maxi(1, int(progress[m].level))
+		progress[m].best = maxi(progress[m].level, int(progress[m].best))
 	Sfx.on = cfg.get_value("game", "sound", true)
 	_ui.sound.text = "Sound: on" if Sfx.on else "Sound: off"
 	_ui.sound.icon = load("res://art/icons/%s.svg" % ("sound" if Sfx.on else "mute"))
 	get_viewport().size_changed.connect(_fit)
 	_fit()
-	start_level()
+	show_title()
 
 ## Runs whenever the window or phone changes shape.
 func _fit() -> void:
@@ -99,8 +128,8 @@ func _fit() -> void:
 	theme.default_font_size = 26 if tall else 20
 	Disco.unit = 21.0 if tall else 12.0
 	_ui.restart.text = "Restart" if tall else "Restart level"
-	_ui.new_game.text = "New" if tall else "New game"
-	for b in [_ui.change, _ui.win_go, _ui.end_go]:
+	_ui.new_game.text = "Menu" if tall else "Main menu"
+	for b in [_ui.change, _ui.win_go, _ui.end_go, _ui.win_menu, _ui.end_menu]:
 		b.add_theme_font_size_override("font_size", 34 if tall else 21)
 	for b in find_children("*", "Button", true, false): # refit the mirrors to the new layout
 		b.resized.emit()
@@ -123,18 +152,23 @@ func _fit() -> void:
 		UI.put(_ui.win_panel, 40, stage.size.y - 330, 820, 290)
 		UI.put(_ui.win_title, 0, 24, 820, 60)
 		UI.put(_ui.win_text, 0, 84, 820, 50)
-		UI.put(_ui.win_go, 210, 162, 400, 100)
+		UI.put(_ui.win_menu, 50, 162, 220, 100)
+		UI.put(_ui.win_go, 290, 162, 480, 100)
 	else:
 		UI.put(_ui.win_panel, 380, 752, 840, 116)
-		UI.put(_ui.win_title, 34, 14, 500, 50)
-		UI.put(_ui.win_text, 34, 62, 500, 36)
-		UI.put(_ui.win_go, 590, 24, 220, 68)
+		UI.put(_ui.win_panel, 320, 752, 960, 116)
+		UI.put(_ui.win_title, 34, 14, 520, 50)
+		UI.put(_ui.win_text, 34, 62, 560, 36)
+		UI.put(_ui.win_menu, 604, 24, 116, 68)
+		UI.put(_ui.win_go, 734, 24, 200, 68)
 	_ui.win_text.add_theme_font_size_override("font_size", 28 if tall else 22)
 	for l in [_ui.win_title, _ui.win_text]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if tall else HORIZONTAL_ALIGNMENT_LEFT
 	UI.put(_ui.end_panel, (stage.size.x - 600) / 2, (stage.size.y - 390) / 2, 600, 390)
 	_ui.toast.position = Vector2((stage.size.x - 800) / 2, board.position.y + Board.SIZE * board.scale.y / 2 - 35)
 	pics.place(tall, stage.size)
+	title.place(tall, stage.size)
+	list.place(tall, stage.size)
 
 func _set_board(x: float, y: float, k: float) -> void:
 	board.scale = Vector2.ONE * k
@@ -276,7 +310,7 @@ func _left() -> void:
 	_ui.bar.add_child(_ui.fill)
 	_ui.target = UI.label(p, "", Rect2(), 20, 600)
 	_ui.moves_cap = UI.label(p, "Moves left", Rect2(), 22, 600, soft)
-	_ui.moves = UI.label(p, "25", Rect2(), 108, 800)
+	_ui.moves = UI.label(p, "25", Rect2(), 56, 800)
 	_ui.tip = UI.label(p, "Match 4 for a blaster, 5 for\na bomb, an L or T for a\nblast. Then swap specials!", Rect2(30, 566, 270, 80), 18, 400, soft)
 
 func _right() -> void:
@@ -296,7 +330,7 @@ func _right() -> void:
 	_ui.next = UI.button(p, "", Rect2(), _switch_pack.bind(1), false, Disco.PLUM, "right")
 	_ui.change = UI.button(p, "Change pictures", Rect2(), _open_pics, true, Disco.PINK, "picture")
 	_ui.restart = UI.button(p, "Restart level", Rect2(), start_level_if_idle, false, Disco.GOLD, "restart")
-	_ui.new_game = UI.button(p, "New game", Rect2(), _new_game, false, Disco.GREEN, "plus")
+	_ui.new_game = UI.button(p, "Main menu", Rect2(), func(): if not board.busy: show_title(), false, Disco.GREEN, "home")
 	_ui.sound = UI.button(p, "Sound: on", Rect2(), _sound, false, Disco.CYAN, "sound")
 	_ui.full = UI.button(p, "Full screen", Rect2(), _full, false, Disco.VIOLET, "full")
 	_ui.quit = UI.button(p, "Quit", Rect2(), func(): get_tree().quit(), false, Disco.ORANGE, "quit")
@@ -310,7 +344,8 @@ func _end_card() -> void:
 	_ui.end_text = UI.label(p, "", Rect2(0, 224, 600, 40), 22, 400)
 	for l in [_ui.end_title, _ui.end_score, _ui.end_text]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ui.end_go = UI.button(p, "", Rect2(170, 290, 260, 66), start_level, true)
+	_ui.end_menu = UI.button(p, "Menu", Rect2(60, 292, 170, 68), show_title, false, Disco.GREEN)
+	_ui.end_go = UI.button(p, "", Rect2(246, 292, 294, 68), start_level, true)
 	_end.hide()
 
 func _win_bar() -> void:
@@ -320,6 +355,7 @@ func _win_bar() -> void:
 	_ui.win_panel = UI.panel(_win, Rect2())
 	_ui.win_title = UI.label(_ui.win_panel, "", Rect2(), 38, 800, Color("ff7cb4"))
 	_ui.win_text = UI.label(_ui.win_panel, "", Rect2(), 22, 400)
+	_ui.win_menu = UI.button(_ui.win_panel, "Menu", Rect2(), show_title, false, Disco.GREEN)
 	_ui.win_go = UI.button(_ui.win_panel, "Next level", Rect2(), start_level, true)
 	_win.hide()
 
@@ -337,7 +373,9 @@ func _input(e: InputEvent) -> void:
 			_phone_preview()
 		elif e.keycode == KEY_ESCAPE:
 			_back()
-		elif e.keycode == KEY_U and not _ui.sheet.visible:
+		elif name_box.visible:
+			return
+		elif e.keycode == KEY_U and playing and not _ui.sheet.visible:
 			_test_bomb(e.shift_pressed)
 		elif e.keycode == KEY_H and not UI.phone() and not pics._namer.visible:
 			if _ui.sheet.visible:
@@ -346,18 +384,26 @@ func _input(e: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST: # Android's back button or swipe
-		if _ui.has("sheet") and _ui.sheet.visible:
-			_back()
-		else:
+		if title == null or not _back():
 			get_tree().quit()
 
-func _back() -> void:
-	if not _ui.sheet.visible:
-		return
-	if pics._namer.visible:
-		pics._namer.hide()
+## Escape on a computer, back on a phone. Returns false when there's nothing left to go back from.
+func _back() -> bool:
+	if name_box.visible:
+		name_box._done(false)
+	elif list.visible:
+		list.hide()
+	elif _ui.sheet.visible:
+		if pics._namer.visible:
+			pics._namer.hide()
+		else:
+			pics.close()
+	elif playing:
+		if not board.busy or _win.visible or _end.visible:
+			show_title()
 	else:
-		pics.close()
+		return false
+	return true
 
 ## F10 on a PC: a phone-shaped window, to try the tall layout.
 func _phone_preview() -> void:
@@ -383,7 +429,7 @@ func _sound() -> void:
 
 ## Hidden: U sets off a bone in the Dogs pack, Shift+U sets off two.
 func _test_bomb(two: bool) -> void:
-	if board.busy or not board.active or Packs.hidden:
+	if not playing or board.busy or not board.active or Packs.hidden:
 		return
 	if not Packs.look().has("bomber"):
 		Packs.open("Dogs")
@@ -408,15 +454,44 @@ func _pack_changed() -> void:
 		_pack_pics[i].texture = Packs.texture(i)
 	if is_node_ready():
 		backdrop.show_index(backdrop.index, .5)
+		if board.peek.alpha > 0:
+			board.peek.show_index(backdrop.index, .5)
 
 # ---------------------------------------------------------------- levels
 func target() -> int:
 	return FIRST_TARGET + (level - 1) * TARGET_STEP
 
-func _new_game() -> void:
-	if not board.busy:
-		level = 1
-		start_level()
+# ---------------------------------------------------------------- title screen and modes
+func show_title() -> void:
+	playing = false
+	board.active = false
+	board.hide()
+	_end.hide()
+	_win.hide()
+	for n in _shows:
+		n.hide()
+	backdrop.alpha = 1
+	board.peek.alpha = 0
+	create_tween().tween_property(backdrop, "reveal", .7, .6)
+	_update_title()
+	title.show()
+
+func _update_title() -> void:
+	title.update({"classic": progress.classic.level, "reveal": progress.reveal.level})
+
+func _start_over(m: String) -> void:
+	progress[m].level = 1
+	progress[m].total = 0
+	progress[m].run = ""
+	begin(m)
+
+func begin(m: String) -> void:
+	mode = m
+	playing = true
+	title.hide()
+	board.show()
+	Sfx.play("make")
+	start_level()
 
 func start_level_if_idle() -> void:
 	if not board.busy:
@@ -425,7 +500,27 @@ func start_level_if_idle() -> void:
 func start_level() -> void:
 	_end.hide()
 	_win.hide()
-	backdrop.show_index(level - 1)
+	var picture := randi() % 1000
+	if mode == "rush":
+		time_left = RUSH_TIME
+		run = _new_run()
+		moves = 0
+	else:
+		level = progress[mode].level
+		picture = level - 1
+		if progress[mode].run == "":
+			progress[mode].run = _new_run()
+		run = progress[mode].run
+		moves = MOVES
+	var hide := mode == "reveal"
+	var twice := clampi((level - 1) * 6, 0, 42) if hide else 0
+	if hide:
+		moves = 35 + int(twice * .3)
+	board.set_cover(hide, twice, level)
+	backdrop.show_index(picture)
+	if hide:
+		board.peek.show_index(picture, 0.0)
+	create_tween().tween_property(backdrop, "alpha", 0.0 if hide else 1.0, .6)
 	create_tween().tween_property(backdrop, "reveal", 0.0, .6)
 	for n in _shows:
 		if not n.visible or n.modulate.a < 1:
@@ -433,27 +528,52 @@ func start_level() -> void:
 			create_tween().tween_property(n, "modulate:a", 1.0, .5)
 	score = 0
 	shown_score = 0
-	moves = MOVES
 	board.active = true
 	_save()
+	_labels()
 	_show()
 	board.start()
 
+func _new_run() -> String:
+	return "%d-%d" % [int(Time.get_unix_time_from_system()), randi() % 100000]
+
 func _save() -> void:
-	best = maxi(best, level)
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
-	cfg.set_value("game", "level", level)
-	cfg.set_value("game", "best", best)
+	for m in progress:
+		progress[m].best = maxi(progress[m].best, progress[m].level)
+		var pre: String = "" if m == "classic" else "reveal_"
+		for k in progress[m]:
+			cfg.set_value("game", pre + k, progress[m][k])
 	cfg.set_value("game", "sound", Sfx.on)
 	cfg.save("user://settings.cfg")
 
+func _labels() -> void:
+	_ui.level_cap.text = "Best" if mode == "rush" else "Level"
+	_ui.moves_cap.text = "Seconds" if mode == "rush" else "Moves left"
+	_ui.best.visible = mode != "rush"
+	_ui.tip.text = {
+		"classic": "Match 4 for a blaster, 5 for\na bomb, an L or T for a\nblast. Then swap specials!",
+		"rush": "Match 4 or more to win\nextra seconds. The clock\nwaits while tiles fall.",
+		"reveal": "Clear every spot to uncover\nthe picture. Gold corners\nneed clearing twice."}[mode]
+
 func _show() -> void:
-	_ui.level.text = str(level)
-	_ui.best.text = "Best: %d" % best
-	_ui.target.text = "Target %d" % target()
-	_ui.moves.text = str(moves)
-	_ui.moves.add_theme_color_override("font_color", Color("ff5a6e") if moves <= 5 else Color("ffeef4"))
+	var low := moves <= 5
+	if mode == "rush":
+		var rows := Scores.rows("rush")
+		var top: int = int(rows[0].score) if rows else 0
+		_ui.level.text = "%.1fk" % (top / 1000.0) if top >= 1000 else str(top)
+		_ui.moves.text = str(ceili(time_left))
+		_ui.target.text = "Match 4+ for more time"
+		low = time_left <= 10
+	else:
+		_ui.level.text = str(level)
+		_ui.best.text = "Best: %d" % progress[mode].best
+		_ui.moves.text = str(moves)
+		_ui.target.text = "Target %s" % Scores.commas(target()) if mode == "classic" else "%d left to uncover" % board.covered()
+	_ui.moves.add_theme_color_override("font_color", Color("ff5a6e") if low else Color("ffeef4"))
+	# four figures or more need smaller type to fit
+	_ui.level.add_theme_font_size_override("font_size", (72 if tall else 56) if _ui.level.text.length() < 4 else (56 if tall else 38))
 
 func _scored(points: int, chain: int) -> void:
 	score += points
@@ -461,32 +581,77 @@ func _scored(points: int, chain: int) -> void:
 	if chain >= 2:
 		flash = minf(1.0, .3 + chain * .12)
 
-func _settled() -> void:
-	if score >= target():
-		_finish(true)
-	elif moves <= 0:
-		_finish(false)
-
-func _finish(won: bool) -> void:
-	board.active = false
-	if won:
-		_reveal()
+## Rush: specials and chains put time back on the clock.
+func _bonus(made: int, chain: int) -> void:
+	if mode != "rush" or time_left <= 0:
 		return
-	_ui.end_title.text = "Out of moves"
-	_ui.end_score.text = str(score)
-	_ui.end_text.text = "You needed %d more" % (target() - score)
-	_ui.end_go.text = "Try again"
-	_save()
+	var extra := made * 2 + (1 if chain >= 3 else 0)
+	if extra > 0:
+		time_left = minf(time_left + extra, 99)
+		_toast("+%d seconds" % extra, .45)
+		_show()
+
+func _settled() -> void:
+	_show()
+	match mode:
+		"rush":
+			if time_left <= 0:
+				_time_up()
+		"classic":
+			if score >= target():
+				_reveal()
+			elif moves <= 0:
+				_lost("You needed %s more" % Scores.commas(target() - score))
+		"reveal":
+			if board.covered() == 0:
+				_reveal()
+			elif moves <= 0:
+				var n := board.covered()
+				_lost("Only %d left to uncover" % n if n <= 12 else "%d left to uncover" % n)
+
+func _lost(why: String) -> void:
+	_card("Out of moves", score, why, "Try again")
 	Sfx.play("lose")
+
+func _time_up() -> void:
+	var place := Scores.add("rush", score, 0, run)
+	_show()
+	_card("Time's up", score, _place_text(place) if place else "Play again to get on the list", "Play again")
+	Sfx.play("win" if place == 1 else "lose")
+	_named(place, "rush")
+
+func _place_text(place: int) -> String:
+	return "Your new best!" if place == 1 else "Number %d on your list" % place
+
+func _card(head: String, points: int, text: String, go: String) -> void:
+	board.active = false
+	_ui.end_title.text = head
+	_ui.end_score.text = Scores.commas(points)
+	_ui.end_text.text = text
+	_ui.end_go.text = go
+	_save()
 	_end.modulate.a = 0
 	_end.show()
 	create_tween().tween_property(_end, "modulate:a", 1.0, .25)
 
+## The first time a score makes the list, ask who it belongs to.
+func _named(place: int, _m: String) -> void:
+	if place > 0 and Scores.player() == "" and not get_meta("asked", false):
+		set_meta("asked", true)
+		await get_tree().create_timer(.9).timeout
+		if playing:
+			name_box.ask(stage.size, func(): pass)
+
 ## The tiles tumble away, the panels fade out and the background is on show.
 func _reveal() -> void:
-	_ui.win_title.text = "Level %d complete" % level
-	_ui.win_text.text = "Score %d, with %d %s to spare" % [score, moves, "move" if moves == 1 else "moves"]
-	level += 1
+	board.active = false
+	var p: Dictionary = progress[mode]
+	var extra: int = moves * MOVE_BONUS[mode]
+	p.total = int(p.total) + score + extra
+	p.level = level + 1
+	var place := Scores.add(mode, p.total, level, run)
+	_ui.win_title.text = "Level %d complete" % level if mode == "classic" else "Picture %d uncovered" % level
+	_ui.win_text.text = "%s, plus %s for spare moves. Total %s" % [Scores.commas(score), Scores.commas(extra), Scores.commas(p.total)]
 	energy = 2.2
 	_save()
 	Sfx.play("win")
@@ -494,6 +659,7 @@ func _reveal() -> void:
 	for n in _shows:
 		tw.tween_property(n, "modulate:a", 0.0, .6).set_delay(.4)
 	tw.tween_property(backdrop, "reveal", 1.0, 1.5).set_delay(.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(backdrop, "alpha", 1.0, .9).set_delay(.2)
 	await board.fall_away()
 	for n in _shows:
 		n.hide()
@@ -502,14 +668,17 @@ func _reveal() -> void:
 	_win.modulate.a = 0
 	_win.show()
 	create_tween().tween_property(_win, "modulate:a", 1.0, .4)
-	Packs.backdrop(level - 1) # get the next one ready while this one is on show
+	Packs.backdrop(level) # get the next one ready while this one is on show
+	_named(place, mode)
 
-func _toast(t: String) -> void:
+func _toast(t: String, hold := 1.0) -> void:
 	_ui.toast.text = t
-	var tw := create_tween()
-	tw.tween_property(_ui.toast, "modulate:a", 1.0, .15)
-	tw.tween_interval(1.0)
-	tw.tween_property(_ui.toast, "modulate:a", 0.0, .3)
+	if _toasting:
+		_toasting.kill()
+	_toasting = create_tween()
+	_toasting.tween_property(_ui.toast, "modulate:a", 1.0, .12)
+	_toasting.tween_interval(hold)
+	_toasting.tween_property(_ui.toast, "modulate:a", 0.0, .3)
 
 func _process(dt: float) -> void:
 	energy = move_toward(energy, 0, dt * .6)
@@ -519,4 +688,26 @@ func _process(dt: float) -> void:
 	_lights.material.set_shader_parameter("flash", flash * flash)
 	shown_score = lerpf(shown_score, score, 1 - exp(-10 * dt))
 	_ui.score.text = str(roundi(shown_score))
-	_ui.fill.size.x = _ui.bar.size.x * clampf(shown_score / target(), 0, 1)
+	var full := shown_score / target()
+	if mode == "rush":
+		full = time_left / RUSH_TIME
+		_run_clock(dt)
+	elif mode == "reveal":
+		full = 1.0 - board.covered() / maxf(1, 64.0 + clampi((level - 1) * 6, 0, 42))
+	_ui.fill.size.x = _ui.bar.size.x * clampf(full, 0, 1)
+
+## The Rush clock only runs while the player can move.
+func _run_clock(dt: float) -> void:
+	if not playing or board.busy or not board.active or time_left <= 0 or list.visible or name_box.visible:
+		return
+	time_left -= dt
+	var now := ceili(time_left)
+	if now != _tick:
+		_tick = now
+		_show()
+		if now <= 5 and now > 0:
+			Sfx.play("select", 1.4)
+	if time_left <= 0:
+		time_left = 0
+		board.choose(Vector2i(-1, -1))
+		_time_up()
