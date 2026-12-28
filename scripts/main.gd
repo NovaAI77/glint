@@ -16,7 +16,9 @@ var stage := Control.new()   # 1600x900 when wide, 900 by the full height when t
 var board := Board.new()
 var pics: PicturesScreen
 var _base := TextureRect.new()
-var _photo := TextureRect.new()
+var backdrop := Backdrop.new()
+var _win: Control            # the bar shown over the revealed picture
+var _shows: Array = []       # everything that fades away for the reveal
 var _lights := ColorRect.new()
 var _ui := {}
 var _pack_pics: Array = []
@@ -42,11 +44,13 @@ func _ready() -> void:
 	_ui.toast.mouse_filter = MOUSE_FILTER_IGNORE
 	_ui.toast.modulate.a = 0
 	_end_card()
+	_win_bar()
+	_shows = [_ui.title, _ui.stats, _ui.side]
 	var sheet := UI.shade(stage)
 	pics = PicturesScreen.new()
 	sheet.add_child(pics)
 	sheet.hide()
-	pics.closed.connect(func(): sheet.hide(); board.active = not _end.visible)
+	pics.closed.connect(func(): sheet.hide(); board.active = not _end.visible and not _win.visible)
 	_ui.sheet = sheet
 	board.scored.connect(_scored)
 	board.move_used.connect(func(): moves -= 1; _show())
@@ -89,6 +93,19 @@ func _fit() -> void:
 		stage.position = ((s - Vector2(1600, 900)) / 2).max(Vector2.ZERO).round()
 		stage.size = Vector2(1600, 900)
 		_place_wide()
+	if tall:
+		UI.put(_ui.win_panel, 40, stage.size.y - 330, 820, 290)
+		UI.put(_ui.win_title, 0, 24, 820, 60)
+		UI.put(_ui.win_text, 0, 84, 820, 50)
+		UI.put(_ui.win_go, 210, 162, 400, 100)
+	else:
+		UI.put(_ui.win_panel, 380, 752, 840, 116)
+		UI.put(_ui.win_title, 34, 14, 500, 50)
+		UI.put(_ui.win_text, 34, 62, 500, 36)
+		UI.put(_ui.win_go, 590, 24, 220, 68)
+	_ui.win_text.add_theme_font_size_override("font_size", 28 if tall else 22)
+	for l in [_ui.win_title, _ui.win_text]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if tall else HORIZONTAL_ALIGNMENT_LEFT
 	UI.put(_ui.end_panel, (stage.size.x - 600) / 2, (stage.size.y - 390) / 2, 600, 390)
 	_ui.toast.position = Vector2((stage.size.x - 800) / 2, board.position.y + Board.SIZE * board.scale.y / 2 - 35)
 	pics.place(tall, stage.size)
@@ -102,39 +119,43 @@ func _text(l: Label, px: int, align: HorizontalAlignment, x: float, y: float, w:
 	l.add_theme_font_size_override("font_size", px)
 	l.horizontal_alignment = align
 	UI.put(l, x, y, w, h)
+	UI.put.call_deferred(l, x, y, w, h) # again once the new text size has settled
 
 func _place_wide() -> void:
 	const L := HORIZONTAL_ALIGNMENT_LEFT
 	const C := HORIZONTAL_ALIGNMENT_CENTER
-	_text(_ui.title, 88, C, 36, 40, 330, 110)
-	UI.put(_ui.stats, 36, 176, 330, 666)
-	_text(_ui.level_cap, 22, L, 30, 22, 150, 34)
-	_text(_ui.level, 64, L, 30, 52, 150, 76)
-	_text(_ui.best, 18, HORIZONTAL_ALIGNMENT_RIGHT, 150, 22, 150, 34)
-	_text(_ui.score_cap, 22, L, 30, 160, 270, 34)
-	_text(_ui.score, 76, L, 30, 190, 270, 88)
-	UI.put(_ui.bar, 30, 292, 270, 20)
-	_text(_ui.target, 20, L, 30, 320, 270, 34)
-	_text(_ui.moves_cap, 22, L, 30, 400, 270, 34)
-	_text(_ui.moves, 108, L, 30, 432, 270, 120)
+	backdrop.dim = .8
+	_text(_ui.title, 88, C, 30, 24, 330, 110)
+	UI.put(_ui.stats, 1316, 40, 262, 364)
+	_text(_ui.level_cap, 20, L, 20, 14, 100, 30)
+	_text(_ui.level, 56, L, 20, 40, 100, 66)
+	_text(_ui.moves_cap, 20, L, 126, 14, 126, 30)
+	_text(_ui.moves, 56, L, 126, 40, 126, 66)
+	_text(_ui.score_cap, 20, L, 20, 118, 100, 30)
+	_text(_ui.best, 18, HORIZONTAL_ALIGNMENT_RIGHT, 142, 118, 100, 30)
+	_text(_ui.score, 64, L, 20, 142, 222, 76)
+	UI.put(_ui.bar, 20, 226, 222, 18)
+	_text(_ui.target, 20, L, 20, 248, 222, 30)
+	UI.put(_ui.tip, 20, 280, 222, 76)
 	_ui.tip.show()
-	_set_board((1600 - Board.SIZE) / 2, (900 - Board.SIZE) / 2, 1)
-	UI.put(_ui.side, 1234, 58, 330, 784)
-	_text(_ui.pack_cap, 22, L, 30, 22, 270, 34)
-	_text(_ui.pack, 28, L, 30, 54, 270, 44)
+	_set_board(496, (900 - Board.SIZE) / 2, 1)
+	UI.put(_ui.side, 1316, 416, 262, 444)
+	_text(_ui.pack_cap, 18, L, 20, 10, 222, 28)
+	_text(_ui.pack, 24, L, 20, 34, 222, 36)
 	for i in 6:
-		UI.put(_pack_pics[i], 30 + (i % 3) * 93, 112 + (i / 3) * 93, 84, 84)
-	UI.put(_ui.change, 30, 314, 270, 64)
-	UI.put(_ui.restart, 30, 446, 270, 54)
-	UI.put(_ui.new_game, 30, 512, 270, 54)
-	UI.put(_ui.sound, 30, 578, 270, 54)
-	UI.put(_ui.full, 30, 644, 270, 54)
-	UI.put(_ui.quit, 30, 710, 270, 54)
+		UI.put(_pack_pics[i], 20 + i * 37.6, 76, 34, 34)
+	UI.put(_ui.change, 20, 124, 222, 56)
+	UI.put(_ui.restart, 20, 192, 222, 42)
+	UI.put(_ui.new_game, 20, 242, 222, 42)
+	UI.put(_ui.sound, 20, 292, 222, 42)
+	UI.put(_ui.full, 20, 342, 222, 42)
+	UI.put(_ui.quit, 20, 392, 222, 42)
 	_ui.full.visible = not UI.phone()
 	_ui.quit.visible = not UI.phone() and not UI.web()
 
 func _place_tall(h: float) -> void:
 	const C := HORIZONTAL_ALIGNMENT_CENTER
+	backdrop.dim = .6
 	var k := minf(1.06, (h - 684) / (Board.SIZE + 36)) # shrink the board on squat screens
 	var frame := (Board.SIZE + 36) * k
 	var gap := clampf((h - 644 - frame) / 5, 8, 48)    # share out spare height on long phones
@@ -178,13 +199,13 @@ func _backdrop() -> void:
 	g.width = 512
 	g.height = 288
 	_base.texture = g
-	_photo.modulate = Color(.5, .42, .46)
 	_lights.material = ShaderMaterial.new()
 	_lights.material.shader = load("res://shaders/club.gdshader")
 	if UI.phone():
 		_lights.material.set_shader_parameter("beams", 4)
 		_lights.material.set_shader_parameter("bokeh", 9)
-	for n in [_base, _photo, _lights]:
+		_lights.material.set_shader_parameter("haze", 0.0)
+	for n in [_base, backdrop, _lights]:
 		n.set_anchors_preset(PRESET_FULL_RECT)
 		n.mouse_filter = MOUSE_FILTER_IGNORE
 		if n is TextureRect:
@@ -203,6 +224,8 @@ func _side(r: Rect2) -> Panel:
 func _left() -> void:
 	_ui.title = UI.label(stage, TITLE, Rect2(), 88, 400, Color("ff5fa6"))
 	_ui.title.add_theme_font_override("font", load("res://fonts/monoton-latin-400-normal.woff2"))
+	_ui.title.add_theme_constant_override("outline_size", 22)
+	_ui.title.add_theme_color_override("font_outline_color", Color(.09, .0, .045, .85))
 	var p := _side(Rect2())
 	_ui.stats = p
 	var soft := Color("d9a5b6")
@@ -255,6 +278,22 @@ func _end_card() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ui.end_go = UI.button(p, "", Rect2(170, 290, 260, 66), start_level, true)
 	_end.hide()
+
+func _win_bar() -> void:
+	_win = Control.new()
+	_win.mouse_filter = MOUSE_FILTER_IGNORE
+	stage.add_child(_win)
+	_ui.win_panel = UI.panel(_win, Rect2())
+	_ui.win_title = UI.label(_ui.win_panel, "", Rect2(), 38, 800, Color("ff7cb4"))
+	_ui.win_text = UI.label(_ui.win_panel, "", Rect2(), 22, 400)
+	_ui.win_go = UI.button(_ui.win_panel, "Next level", Rect2(), start_level, true)
+	_win.hide()
+
+## While the picture is on show, a click on it hides the bar or brings it back.
+func _unhandled_input(e: InputEvent) -> void:
+	if _win.visible and e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		var on: bool = not _ui.win_panel.visible
+		_ui.win_panel.visible = on
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -316,9 +355,8 @@ func _pack_changed() -> void:
 	_ui.pack.text = "Classic" if Packs.hidden else Packs.current
 	for i in 6:
 		_pack_pics[i].texture = Packs.texture(i)
-	_photo.texture = Packs.backdrop()
-	_photo.visible = Packs.backdrop() != null
-	_lights.material.set_shader_parameter("dim", .6 if Packs.backdrop() else 1.0)
+	if is_node_ready():
+		backdrop.show_index(backdrop.index, .5)
 
 # ---------------------------------------------------------------- levels
 func target() -> int:
@@ -330,6 +368,13 @@ func start_level_if_idle() -> void:
 
 func start_level() -> void:
 	_end.hide()
+	_win.hide()
+	backdrop.show_index(level - 1)
+	create_tween().tween_property(backdrop, "reveal", 0.0, .6)
+	for n in _shows:
+		if not n.visible or n.modulate.a < 1:
+			n.show()
+			create_tween().tween_property(n, "modulate:a", 1.0, .5)
 	score = 0
 	shown_score = 0
 	moves = MOVES
@@ -366,20 +411,40 @@ func _settled() -> void:
 
 func _finish(won: bool) -> void:
 	board.active = false
-	_ui.end_title.text = "Level %d complete" % level if won else "Out of moves"
-	_ui.end_score.text = str(score)
 	if won:
-		_ui.end_text.text = "%d %s to spare" % [moves, "move" if moves == 1 else "moves"]
-		level += 1
-		energy = 2.2
-	else:
-		_ui.end_text.text = "You needed %d more" % (target() - score)
+		_reveal()
+		return
+	_ui.end_title.text = "Out of moves"
+	_ui.end_score.text = str(score)
+	_ui.end_text.text = "You needed %d more" % (target() - score)
+	_ui.end_go.text = "Try again"
 	_save()
-	_ui.end_go.text = "Next level" if won else "Try again"
-	Sfx.play("win" if won else "lose")
+	Sfx.play("lose")
 	_end.modulate.a = 0
 	_end.show()
 	create_tween().tween_property(_end, "modulate:a", 1.0, .25)
+
+## The tiles tumble away, the panels fade out and the background is on show.
+func _reveal() -> void:
+	_ui.win_title.text = "Level %d complete" % level
+	_ui.win_text.text = "Score %d, with %d %s to spare" % [score, moves, "move" if moves == 1 else "moves"]
+	level += 1
+	energy = 2.2
+	_save()
+	Sfx.play("win")
+	var tw := create_tween().set_parallel()
+	for n in _shows:
+		tw.tween_property(n, "modulate:a", 0.0, .6).set_delay(.4)
+	tw.tween_property(backdrop, "reveal", 1.0, 1.5).set_delay(.3).set_trans(Tween.TRANS_SINE)
+	await board.fall_away()
+	for n in _shows:
+		n.hide()
+	await get_tree().create_timer(1.0).timeout
+	_ui.win_panel.show()
+	_win.modulate.a = 0
+	_win.show()
+	create_tween().tween_property(_win, "modulate:a", 1.0, .4)
+	Packs.backdrop(level - 1) # get the next one ready while this one is on show
 
 func _toast(t: String) -> void:
 	_ui.toast.text = t
@@ -391,6 +456,8 @@ func _toast(t: String) -> void:
 func _process(dt: float) -> void:
 	energy = move_toward(energy, 0, dt * .6)
 	_lights.material.set_shader_parameter("energy", energy)
+	_lights.material.set_shader_parameter("dim", lerpf(.75, .3, backdrop.reveal))
+	backdrop.energy = energy
 	shown_score = lerpf(shown_score, score, 1 - exp(-10 * dt))
 	_ui.score.text = str(roundi(shown_score))
 	_ui.fill.size.x = _ui.bar.size.x * clampf(shown_score / target(), 0, 1)

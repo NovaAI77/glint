@@ -7,6 +7,7 @@ var ed := 430.0        # size of the crop editor
 var pick := 0
 var _cards: Array = []
 var _bg_card: Button
+var _bg := 0
 var _editor: Control
 var _zoom: HSlider
 var _status: Label
@@ -46,10 +47,12 @@ func _ready() -> void:
 	_ui.several = UI.button(panel, "Add several", Rect2(), _several)
 	_ui.drop = UI.label(panel, "Or drag picture files onto this window.", Rect2(), 18, 400, soft)
 	_bg_card = _card(panel, Rect2(0, 0, 182, 102), Color("ffc93c"))
-	_bg_card.pressed.connect(_choose_bg)
-	_ui.bg = UI.label(panel, "Background", Rect2(), 20, 600)
-	_ui.bg_choose = UI.button(panel, "Choose", Rect2(), _choose_bg)
-	_ui.bg_remove = UI.button(panel, "Remove", Rect2(), func(): Packs.remove_background(); _say("Background removed."))
+	_bg_card.pressed.connect(func(): _bg += 1; Sfx.play("select"); _refresh())
+	_ui.bg_video = UI.label(_bg_card, "Video", Rect2(0, 0, 182, 102), 22, 600)
+	_ui.bg_video.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ui.bg = UI.label(panel, "Backgrounds", Rect2(), 20, 600)
+	_ui.bg_choose = UI.button(panel, "Add", Rect2(), _choose_bg)
+	_ui.bg_remove = UI.button(panel, "Remove", Rect2(), func(): Packs.remove_background(_bg); _say("Background removed."))
 	_editor = Control.new()
 	_editor.clip_contents = true
 	_editor.draw.connect(_draw_editor)
@@ -137,7 +140,7 @@ func place(tall: bool, area: Vector2) -> void:
 		UI.put(_ui.several, 44, 584, 182, 48)
 		UI.put(_ui.drop, 244, 584, 400, 48)
 		_bg_card.position = Vector2(44, 650)
-		UI.put(_ui.bg, 244, 650, 200, 36)
+		UI.put(_ui.bg, 244, 650, 460, 36)
 		UI.put(_ui.bg_choose, 244, 700, 116, 48)
 		UI.put(_ui.bg_remove, 372, 700, 116, 48)
 		UI.put(_status, 150, 842, 1300, 52)
@@ -226,12 +229,20 @@ func _refresh() -> void:
 		var on := i == pick
 		_cards[i].add_theme_stylebox_override("normal", UI.box(Color(0, 0, 0, .35),
 				Color("fff0c2") if on else Color(Board.RIMS[i], .45), 16, 5 if on else 3))
-	_bg_card.get_node("pic").texture = Packs.background
+	var own := not Packs.backgrounds.is_empty()
+	_bg = _bg % Packs.backdrop_count()
+	var video := Packs.backdrop_key(_bg).get_extension().to_lower() == "ogv"
+	_ui.bg_video.visible = video
+	_bg_card.get_node("pic").texture = null if video else Packs.backdrop(_bg)
+	_bg_card.get_node("pic").modulate = Color.WHITE if own else Color(1, 1, 1, .5)
+	_ui.bg.text = "Scene %d of %d" % [_bg + 1, Packs.backdrop_count()]
+	if size.x > 1000:
+		_ui.bg.text = "Background %d of %d%s" % [_bg + 1, Packs.backdrop_count(), "" if own else " (built in)"]
 	var has: bool = Packs.slots[pick] != null
 	_ui.choose.text = "Replace picture" if has else "Choose picture"
 	_ui.remove.disabled = not has
 	_ui.reset.disabled = not has
-	_ui.bg_remove.disabled = Packs.background == null
+	_ui.bg_remove.disabled = not own
 	_zoom.editable = has
 	_zoom.set_value_no_signal(Packs.slots[pick].zoom if has else 1.0)
 	_editor.mouse_default_cursor_shape = CURSOR_DRAG if has else CURSOR_POINTING_HAND
@@ -281,7 +292,8 @@ func _commit() -> void:
 		Packs.set_crop(pick, s.zoom, s.x, s.y)
 
 # ---------------------------------------------------------------- choosing files
-func _open(many: bool, then: Callable) -> void:
+func _open(many: bool, then: Callable, video := false) -> void:
+	_dialog.filters = PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp,*.bmp%s;Pictures" % (",*.ogv" if video else "")])
 	_on_files = then
 	if UI.web():
 		WebPictures.choose(many, func(p): _on_files.call(p), _say)
@@ -300,7 +312,14 @@ func _choose() -> void:
 	_open(false, func(p): _say("Picture added. Drag it to set what shows." if Packs.set_slot(pick, p[0]) else Packs.last_error))
 
 func _choose_bg() -> void:
-	_open(false, func(p): _say("Background changed." if Packs.set_background(p[0]) else Packs.last_error))
+	_open(true, _add_bg, true)
+
+func _add_bg(p: PackedStringArray) -> void:
+	Packs.last_error = ""
+	var n := Packs.add_backgrounds(p)
+	_bg = maxi(0, Packs.backgrounds.size() - 1)
+	_refresh()
+	_say("%d %s added. They take turns, one per level. %s" % [n, "background" if n == 1 else "backgrounds", Packs.last_error])
 
 func _several() -> void:
 	_open(true, _add)
@@ -313,6 +332,10 @@ func _add(p: PackedStringArray) -> void:
 
 func _dropped(p: PackedStringArray) -> void:
 	if not is_visible_in_tree() or _namer.visible:
+		return
+	var clips := PackedStringArray(Array(p).filter(func(f): return f.get_extension().to_lower() == "ogv"))
+	if not clips.is_empty():
+		_add_bg(clips)
 		return
 	if p.size() == 1:
 		_say("Picture added." if Packs.set_slot(pick, p[0]) else Packs.last_error)

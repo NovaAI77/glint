@@ -1,18 +1,22 @@
 extends Node
 ## Picture packs. Everything lives in plain folders the player can open:
 ##   pictures/<pack name>/tiles/        up to 6 pictures, one for each tile
-##   pictures/<pack name>/background/   one picture behind the board
+##   pictures/<pack name>/background/   pictures (and .ogv videos) that take turns behind the board
 ##   pictures/<pack name>/pack.json     which picture goes where, and its crop
 ## Pictures that are removed or replaced are moved to an "unused" folder, never deleted.
 signal changed
 
 const EXT := ["png", "jpg", "jpeg", "webp", "bmp"]
 const SLOTS := 6
+## Backgrounds that come with the game. Add a picture to art/backgrounds and list it here.
+const BUILT_IN := [
+	"res://art/backgrounds/01_club.jpg",
+]
 var root := ""
 var current := ""
 var slots: Array = []          # each is null or {file, zoom, x, y, img, full, tex}
-var background: Texture2D
-var background_file := ""
+var backgrounds: Array = []    # file names, in the order they take turns
+var _seen := {}                # the last few backgrounds loaded
 var last_error := ""
 var hidden := false           # H on a PC: show the built-in tiles instead
 var incoming := {}             # pictures handed over by a browser: name -> bytes
@@ -126,14 +130,8 @@ func reload() -> void:
 		while slots[i] == null and not files.is_empty():
 			slots[i] = _load_slot(files[0])
 			files.remove_at(0)
-	background = null
-	background_file = ""
-	for b in _pictures_in(dir().path_join("background")):
-		var img := load_image(dir().path_join("background").path_join(b), 1920 if UI.phone() else 2560)
-		if img:
-			background = ImageTexture.create_from_image(img)
-			background_file = b
-			break
+	backgrounds = _files_in(dir().path_join("background"), EXT + ["ogv"])
+	_seen.clear()
 	save()
 	changed.emit()
 
@@ -165,8 +163,34 @@ func _bytes(path: String) -> PackedByteArray:
 func texture(i: int) -> Texture2D:
 	return _defaults[i] if hidden or slots[i] == null else slots[i].tex
 
-func backdrop() -> Texture2D:
-	return null if hidden else background
+func _own_backgrounds() -> bool:
+	return not hidden and not backgrounds.is_empty()
+
+func backdrop_count() -> int:
+	return backgrounds.size() if _own_backgrounds() else BUILT_IN.size()
+
+func backdrop_key(i: int) -> String:
+	if _own_backgrounds():
+		return dir().path_join("background").path_join(backgrounds[i % backgrounds.size()])
+	return BUILT_IN[i % BUILT_IN.size()]
+
+## A Texture2D or a VideoStream. Pictures that won't open fall back to a built-in one.
+func backdrop(i: int) -> Resource:
+	var key := backdrop_key(i)
+	if key.begins_with("res://"):
+		return load(key)
+	if key.get_extension().to_lower() == "ogv":
+		var v := VideoStreamTheora.new() # each player needs its own
+		v.file = key
+		return v
+	if key not in _seen:
+		var img := load_image(key, 1920 if UI.phone() else 2560)
+		if img == null:
+			return load(BUILT_IN[i % BUILT_IN.size()])
+		if _seen.size() > 3:
+			_seen.clear()
+		_seen[key] = ImageTexture.create_from_image(img)
+	return _seen[key]
 
 func toggle_hidden() -> void:
 	hidden = not hidden
@@ -203,18 +227,18 @@ func remove_slot(i: int) -> void:
 	slots[i] = null
 	reload()
 
-func set_background(path: String) -> bool:
-	var before := background_file
-	if _copy_in(path, "background") == "":
-		return false
-	if before != "":
-		_retire("background", before)
+## Returns how many were added.
+func add_backgrounds(paths: PackedStringArray) -> int:
+	var n := 0
+	for p in paths:
+		if _copy_in(p, "background") != "":
+			n += 1
 	reload()
-	return true
+	return n
 
-func remove_background() -> void:
-	for b in _pictures_in(dir().path_join("background")):
-		_retire("background", b)
+func remove_background(i: int) -> void:
+	if i < backgrounds.size():
+		_retire("background", backgrounds[i])
 	reload()
 
 func set_crop(i: int, zoom: float, x: float, y: float, final := true) -> void:
@@ -259,9 +283,12 @@ func _render(s: Dictionary) -> void:
 	s.tex = ImageTexture.create_from_image(img)
 
 func _pictures_in(d: String) -> Array:
+	return _files_in(d, EXT)
+
+func _files_in(d: String, kinds: Array) -> Array:
 	var out := []
 	for f in DirAccess.get_files_at(d):
-		if f.get_extension().to_lower() in EXT:
+		if f.get_extension().to_lower() in kinds:
 			out.append(f)
 	out.sort_custom(func(a, b): return a.naturalnocasecmp_to(b) < 0)
 	return out
@@ -280,11 +307,12 @@ func _copy_in(path: String, sub: String) -> String:
 	if bytes.is_empty():
 		last_error = "Couldn't read %s. Check the game is allowed to see your photos." % path.get_file()
 		return ""
-	if load_image(path, 64) == null:
+	var video := sub == "background" and path.get_extension().to_lower() == "ogv"
+	if not video and load_image(path, 64) == null:
 		last_error = "%s won't open. Use a JPG, PNG or WebP picture." % path.get_file()
 		return ""
 	var n := path.get_file().validate_filename()
-	if n.get_extension().to_lower() not in EXT: # some phone apps leave the extension off
+	if not video and n.get_extension().to_lower() not in EXT: # some phone apps leave the extension off
 		n += ".jpg"
 	var d := dir().path_join(sub)
 	n = _free_name(d, n)

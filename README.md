@@ -17,7 +17,13 @@ Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, 
 Click **Change pictures** in the game, or put files in:
 
 - `pictures/<pack name>/tiles` for up to 6 tile pictures
-- `pictures/<pack name>/background` for the picture behind the board
+- `pictures/<pack name>/background` for as many backgrounds as you like, one per level
+
+Backgrounds can also be `.ogv` videos on PC. `tools/Add video background.bat` converts MP4s (it needs FFmpeg).
+
+Finish a level and the tiles fall away to show the background.
+
+The built-in backgrounds are in `art/backgrounds`, listed at the top of `scripts/packs.gd`.
 
 JPG, PNG, WebP and BMP work. The `pictures` folder is left out of this repo on purpose.
 

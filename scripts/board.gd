@@ -22,6 +22,7 @@ var _idle := 0.0
 var _hint: Array = []
 var _mats: Array = []
 var _layer := Node2D.new()
+var _clip := Control.new() # new tiles fall in from behind the top edge
 var _fx := Node2D.new()
 var _ring := Node2D.new()
 var _dot: Texture2D
@@ -45,14 +46,13 @@ func _ready() -> void:
 	g.height = 48
 	_dot = g
 	_add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	var clip := Control.new() # new tiles fall in from behind the top edge
-	clip.clip_contents = true
-	clip.position = Vector2(-8, -8)
-	clip.size = Vector2.ONE * (SIZE + 16)
-	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(clip)
+	_clip.clip_contents = true
+	_clip.position = Vector2(-8, -8)
+	_clip.size = Vector2.ONE * (SIZE + 16)
+	_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_clip)
 	_layer.position = Vector2(8, 8)
-	clip.add_child(_layer)
+	_clip.add_child(_layer)
 	add_child(_ring)
 	add_child(_fx)
 	_ring.draw.connect(_draw_ring)
@@ -90,6 +90,8 @@ func start() -> void:
 	_unhint()
 	for n in _layer.get_children():
 		n.queue_free()
+	_clip.clip_contents = true
+	self_modulate.a = 1
 	logic.fill()
 	tiles = []
 	for r in N:
@@ -107,6 +109,35 @@ func start() -> void:
 	Sfx.play("land")
 	busy = false
 	_idle = 0
+
+## The level is won: every tile lets go and tumbles off the screen.
+func fall_away() -> void:
+	busy = true
+	choose(Vector2i(-1, -1))
+	_unhint()
+	_clip.clip_contents = false
+	var drop := get_viewport_rect().size.y / scale.y + CELL * 2
+	var all := []
+	for row in tiles:
+		all.append_array(row)
+	tiles = []
+	var tw := create_tween().set_parallel()
+	tw.tween_property(self, "self_modulate:a", 0.0, .7).set_delay(.5)
+	for t in all:
+		var row_from_bottom: float = N - 1 - floorf(t.position.y / CELL)
+		var wait := row_from_bottom * .085 + randf() * .22
+		var time := randf_range(.85, 1.15)
+		var side := randf_range(-1, 1)
+		t.z_index = int(row_from_bottom)
+		tw.tween_property(t, "rotation", side * .12, .12).set_delay(maxf(0, wait - .12))
+		tw.tween_property(t, "position:y", t.position.y + drop, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(t, "position:x", t.position.x + side * 170, time).set_delay(wait)
+		tw.tween_property(t, "rotation", side * randf_range(1.5, 4.0), time).set_delay(wait)
+		if randf() < .3:
+			tw.tween_callback(_burst.bind(t.position, RIMS[t.type])).set_delay(wait)
+	await tw.finished
+	for t in all:
+		t.queue_free()
 
 func _new_tile(type: int) -> Tile:
 	var t := Tile.new()

@@ -6,7 +6,14 @@ uniform float aspect = 1.78;
 uniform float dim = 1.0;
 uniform int beams = 6;   // phones draw fewer of each to save battery
 uniform int bokeh = 22;
+uniform float haze = 1.0;
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
 void fragment() {
 	vec2 p = vec2(UV.x * aspect, UV.y);
 	vec3 c = vec3(0.0);
@@ -32,6 +39,11 @@ void fragment() {
 		float d = length(p - o);
 		float disc = smoothstep(r, r * 0.82, d) * 0.5 + smoothstep(r * 0.16, 0.0, abs(d - r * 0.9)) * 0.4;
 		c += disc * (hash(f + 11.0) > 0.6 ? gold : pink) * (0.10 + 0.08 * sin(TIME * 0.8 + f * 2.0)) * (1.0 + energy);
+	}
+	if (haze > 0.0) {
+		vec2 q = p * vec2(1.6, 2.4) + vec2(TIME * 0.05, TIME * 0.015);
+		float n = noise(q) * 0.6 + noise(q * 2.3 - TIME * 0.04) * 0.3 + noise(q * 5.1) * 0.1;
+		c += vec3(0.75, 0.30, 0.50) * smoothstep(0.45, 0.95, n) * (0.20 + 0.10 * energy) * haze;
 	}
 	c += pink * 0.20 * smoothstep(0.72, 1.1, UV.y) * (1.0 + energy);
 	COLOR = vec4(c * dim, 1.0);
