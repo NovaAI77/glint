@@ -26,7 +26,7 @@ var _defaults: Array = []
 
 func _ready() -> void:
 	for i in SLOTS:
-		_defaults.append(load("res://art/tile%d.svg" % (i + 1)))
+		_defaults.append(load("res://art/tile%d.jpg" % (i + 1)))
 	root = _find_root()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")

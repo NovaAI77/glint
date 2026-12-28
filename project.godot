@@ -5,7 +5,7 @@ config/name="Glint"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 config/quit_on_go_back=false
-config/icon="res://art/icon.svg"
+config/icon="res://art/icon.png"
 boot_splash/bg_color=Color(0.05, 0.01, 0.03, 1)
 boot_splash/show_image=false
 
