@@ -1,6 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
+const VERSION := "Version 4"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -43,9 +44,12 @@ func _ready() -> void:
 	_ui.toast.add_theme_color_override("font_outline_color", Color(.2, 0, .08))
 	_ui.toast.mouse_filter = MOUSE_FILTER_IGNORE
 	_ui.toast.modulate.a = 0
+	_ui.version = UI.label(stage, VERSION, Rect2(), 18, 600, Color("ffe2a0"))
+	_ui.version.add_theme_constant_override("outline_size", 8)
+	_ui.version.add_theme_color_override("font_outline_color", Color(.09, 0, .045, .85))
 	_end_card()
 	_win_bar()
-	_shows = [_ui.title, _ui.stats, _ui.side]
+	_shows = [_ui.title, _ui.stats, _ui.side, _ui.version]
 	var sheet := UI.shade(stage)
 	pics = PicturesScreen.new()
 	sheet.add_child(pics)
@@ -126,6 +130,7 @@ func _place_wide() -> void:
 	const C := HORIZONTAL_ALIGNMENT_CENTER
 	backdrop.dim = .8
 	_text(_ui.title, 88, C, 30, 24, 330, 110)
+	UI.put(_ui.version, 38, 128, 200, 30)
 	UI.put(_ui.stats, 1316, 40, 262, 364)
 	_text(_ui.level_cap, 20, L, 20, 14, 100, 30)
 	_text(_ui.level, 56, L, 20, 40, 100, 66)
@@ -162,6 +167,7 @@ func _place_tall(h: float) -> void:
 	var y := maxf(gap, (h - 644 - frame - gap * 3) / 2)
 	_text(_ui.title, 84, C, 0, y, 900, 104)
 	y += 104 + gap
+	UI.put(_ui.version, 30, y - 34, 200, 30)
 	UI.put(_ui.stats, 24, y, 852, 200)
 	_text(_ui.level_cap, 28, C, 20, 14, 200, 34)
 	_text(_ui.level, 72, C, 20, 44, 200, 84)
