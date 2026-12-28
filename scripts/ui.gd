@@ -59,18 +59,15 @@ static func label(parent: Node, text: String, r: Rect2, px: int, w := 400, c := 
 	parent.add_child(l)
 	return l
 
-static func button(parent: Node, text: String, r: Rect2, then: Callable, main := false) -> Button:
+static func button(parent: Node, text: String, r: Rect2, then: Callable, main := false, tint := Disco.PLUM, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.position = r.position
 	b.size = r.size
 	b.pressed.connect(then)
 	b.focus_mode = Control.FOCUS_NONE if phone() else Control.FOCUS_ALL
-	if main:
-		b.add_theme_stylebox_override("normal", box(Color("e01c70"), Color("ff8fbf")))
-		b.add_theme_stylebox_override("hover", box(Color("ff3d8f"), Color("ffe2a0")))
-		b.add_theme_stylebox_override("pressed", box(Color("b01255"), Color("ffc93c")))
 	parent.add_child(b)
+	Disco.dress(b, Disco.PINK if main else tint, icon)
 	return b
 
 static func panel(parent: Node, r: Rect2) -> Panel:

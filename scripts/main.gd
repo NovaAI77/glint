@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 11"   # shown on screen; raise it with every build
+const VERSION := "Version 12"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -82,6 +82,7 @@ func _ready() -> void:
 	best = maxi(level, int(cfg.get_value("game", "best", 1)))
 	Sfx.on = cfg.get_value("game", "sound", true)
 	_ui.sound.text = "Sound: on" if Sfx.on else "Sound: off"
+	_ui.sound.icon = load("res://art/icons/%s.svg" % ("sound" if Sfx.on else "mute"))
 	get_viewport().size_changed.connect(_fit)
 	_fit()
 	start_level()
@@ -96,6 +97,13 @@ func _fit() -> void:
 	tall = want.y > want.x
 	_lights.material.set_shader_parameter("aspect", s.x / s.y)
 	theme.default_font_size = 26 if tall else 20
+	Disco.unit = 21.0 if tall else 12.0
+	_ui.restart.text = "Restart" if tall else "Restart level"
+	_ui.new_game.text = "New" if tall else "New game"
+	for b in [_ui.change, _ui.win_go, _ui.end_go]:
+		b.add_theme_font_size_override("font_size", 34 if tall else 21)
+	for b in find_children("*", "Button", true, false): # refit the mirrors to the new layout
+		b.resized.emit()
 	if tall:
 		var top := 0.0
 		var bottom := 0.0
@@ -284,14 +292,14 @@ func _right() -> void:
 		t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		p.add_child(t)
 		_pack_pics.append(t)
-	_ui.prev = UI.button(p, "<", Rect2(), _switch_pack.bind(-1))
-	_ui.next = UI.button(p, ">", Rect2(), _switch_pack.bind(1))
-	_ui.change = UI.button(p, "Change pictures", Rect2(), _open_pics, true)
-	_ui.restart = UI.button(p, "Restart level", Rect2(), start_level_if_idle)
-	_ui.new_game = UI.button(p, "New game", Rect2(), func(): if not board.busy: level = 1; start_level())
-	_ui.sound = UI.button(p, "Sound: on", Rect2(), _sound)
-	_ui.full = UI.button(p, "Full screen", Rect2(), _full)
-	_ui.quit = UI.button(p, "Quit", Rect2(), func(): get_tree().quit())
+	_ui.prev = UI.button(p, "", Rect2(), _switch_pack.bind(-1), false, Disco.PLUM, "left")
+	_ui.next = UI.button(p, "", Rect2(), _switch_pack.bind(1), false, Disco.PLUM, "right")
+	_ui.change = UI.button(p, "Change pictures", Rect2(), _open_pics, true, Disco.PINK, "picture")
+	_ui.restart = UI.button(p, "Restart level", Rect2(), start_level_if_idle, false, Disco.GOLD, "restart")
+	_ui.new_game = UI.button(p, "New game", Rect2(), _new_game, false, Disco.GREEN, "plus")
+	_ui.sound = UI.button(p, "Sound: on", Rect2(), _sound, false, Disco.CYAN, "sound")
+	_ui.full = UI.button(p, "Full screen", Rect2(), _full, false, Disco.VIOLET, "full")
+	_ui.quit = UI.button(p, "Quit", Rect2(), func(): get_tree().quit(), false, Disco.ORANGE, "quit")
 
 func _end_card() -> void:
 	_end = UI.shade(stage)
@@ -369,6 +377,7 @@ func _full() -> void:
 func _sound() -> void:
 	Sfx.on = not Sfx.on
 	_ui.sound.text = "Sound: on" if Sfx.on else "Sound: off"
+	_ui.sound.icon = load("res://art/icons/%s.svg" % ("sound" if Sfx.on else "mute"))
 	Sfx.play("select")
 	_save()
 
@@ -403,6 +412,11 @@ func _pack_changed() -> void:
 # ---------------------------------------------------------------- levels
 func target() -> int:
 	return FIRST_TARGET + (level - 1) * TARGET_STEP
+
+func _new_game() -> void:
+	if not board.busy:
+		level = 1
+		start_level()
 
 func start_level_if_idle() -> void:
 	if not board.busy:
