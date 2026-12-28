@@ -10,7 +10,6 @@ const EXT := ["png", "jpg", "jpeg", "webp", "bmp"]
 const CLIPS := ["avi", "ogv"]                                  # videos the game plays
 const MOVIES := ["mp4", "mov", "webm", "mkv", "m4v", "gif"]   # videos it converts first (PC)
 const SLOTS := 6
-const BOMB := preload("res://art/bomb.jpg") # kept loaded, or the tile turns white
 var root := ""
 var current := ""
 var slots: Array = []          # each is null or {file, zoom, x, y, img, full, tex}
@@ -138,6 +137,9 @@ func reload() -> void:
 	for t in [Themes.ALL[base], Themes.ALL[Themes.ORDER[0]]]:
 		for i in SLOTS:
 			_kept.append(load(t.tiles % (i + 1)))
+		_kept.append(load(t.bomb))
+		if t.has("bomber"):
+			_kept.append(load(t.bomber))
 	changed.emit()
 
 func _reload() -> void:
@@ -206,7 +208,7 @@ func _bytes(path: String) -> PackedByteArray:
 
 func texture(i: int) -> Texture2D:
 	if i >= SLOTS:
-		return BOMB
+		return load(look().bomb)
 	return load(look().tiles % (i + 1)) if shows_default(i) else slots[i].tex
 
 func shows_default(i: int) -> bool:

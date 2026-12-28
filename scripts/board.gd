@@ -382,7 +382,8 @@ func _play_round(s: Dictionary, chain: int) -> void:
 	var big := false
 	for f in s.fx:
 		big = big or f.kind in ["nova", "big"]
-	if chain >= 4 or big:
+	var soaked := _send_bomber(s) if Packs.look().has("bomber") else false
+	if (chain >= 4 or big) and not soaked:
 		_slow_down()
 	var speaks := Packs.look().has("voices")
 	Sfx.play("match%d" % mini(chain, 8), 1.0, -9.0 if speaks else 0.0)
@@ -411,6 +412,13 @@ func _play_round(s: Dictionary, chain: int) -> void:
 			tw.tween_property(t, "position", pos_of(merging[p]), .17).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 			tw.tween_callback(t.queue_free).set_delay(.18)
 		else:
+			if soaked and p in s.wet: # splashed, turns yellow, shivers, then pops
+				tw.tween_callback(_splat.bind(pos_of(p))).set_delay(wait)
+				tw.tween_property(t, "modulate", Color(1.35, 1.12, .25), .1).set_delay(wait)
+				for i in 4:
+					tw.tween_property(t, "rotation", [.12, -.12, .09, 0.0][i], .05).set_delay(wait + .05 + i * .05)
+				wait += .26
+				last = maxf(last, wait)
 			tw.tween_property(t, "scale", Vector2.ONE * 1.14, .08).set_delay(wait)
 			tw.tween_property(t, "modulate", Color(2.2, 2.2, 2.2), .08).set_delay(wait)
 			tw.tween_callback(_shatter.bind(t, pos_of(p) - (mid / maxi(1, hits.find(p) + 1)))).set_delay(wait + .08)
@@ -433,6 +441,40 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		_shake(minf(3.0 + chain * 1.5 + s.fx.size() * 1.6 + (10.0 if big else 0.0), 20.0))
 	tw.tween_interval(last + .2)
 	await tw.finished
+
+## Swaps a bomb's lightning for the pack's own character, and slows things down to suit him.
+## Adds s.wet: the cells he aims at.
+func _send_bomber(s: Dictionary) -> bool:
+	var aims: Array = s.fx.filter(func(f): return f.kind == "zap" or f.kind == "nova")
+	if aims.is_empty():
+		return false
+	s.fx = s.fx.filter(func(f): return f not in aims)
+	var begin: float = aims.map(func(f): return f.wait).min()
+	var who := Bomber.new()
+	var slower := 1.6 if aims[0].kind == "nova" else 3.2
+	var pace := func(t: float) -> float: # leaves room for his entrance, then takes it slower
+		return t if t < begin else begin + who.lead + (t - begin) * slower
+	for p in s.delay:
+		s.delay[p] = pace.call(s.delay[p])
+	for f in s.fx:
+		f.wait = pace.call(f.wait)
+	s.wet = {}
+	who.sprinkler = aims[0].kind == "nova"
+	who.rich = not UI.phone() and not UI.web()
+	for p in (s.delay.keys() if who.sprinkler else aims.map(func(f): return f.to)):
+		if s.delay.has(p) and p not in s.wet:
+			s.wet[p] = true
+			who.targets.append([pos_of(p), s.delay[p] - begin])
+	who.targets.sort_custom(func(a, b): return a[1] < b[1])
+	who.position = pos_of(aims[0].at).clamp(Vector2(190, 190), Vector2.ONE * SIZE - Vector2(190, 175))
+	create_tween().tween_callback(_fx.add_child.bind(who)).set_delay(maxf(.01, begin))
+	return true
+
+func _splat(at: Vector2) -> void:
+	var e := Splat.new()
+	e.rich = not UI.phone() and not UI.web()
+	e.position = at
+	_fx.add_child(e)
 
 ## One voice per match, from whoever there was most of. Big moments set everybody off.
 func _speak(hits: Array, chain: int, big: bool) -> void:
