@@ -264,6 +264,10 @@ func _input(e: InputEvent) -> void:
 			_phone_preview()
 		elif e.keycode == KEY_ESCAPE:
 			_back()
+		elif e.keycode == KEY_H and not UI.phone() and not pics._namer.visible:
+			if _ui.sheet.visible:
+				pics.close()
+			Packs.toggle_hidden()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST: # Android's back button or swipe
@@ -302,17 +306,19 @@ func _sound() -> void:
 	_save()
 
 func _open_pics() -> void:
+	if Packs.hidden:
+		return
 	board.active = false
 	_ui.sheet.show()
 	pics.open_screen()
 
 func _pack_changed() -> void:
-	_ui.pack.text = Packs.current
+	_ui.pack.text = "Classic" if Packs.hidden else Packs.current
 	for i in 6:
 		_pack_pics[i].texture = Packs.texture(i)
-	_photo.texture = Packs.background
-	_photo.visible = Packs.background != null
-	_lights.material.set_shader_parameter("dim", .6 if Packs.background else 1.0)
+	_photo.texture = Packs.backdrop()
+	_photo.visible = Packs.backdrop() != null
+	_lights.material.set_shader_parameter("dim", .6 if Packs.backdrop() else 1.0)
 
 # ---------------------------------------------------------------- levels
 func target() -> int:

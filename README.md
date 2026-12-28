@@ -10,7 +10,7 @@ Pictures you add there stay in that browser. They are never uploaded.
 
 ## Run it
 
-Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, F11 switches full screen.
+Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, F11 switches full screen, and H swaps your pictures for the built-in tiles until you press it again.
 
 ## Your pictures
 

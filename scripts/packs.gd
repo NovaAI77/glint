@@ -14,6 +14,7 @@ var slots: Array = []          # each is null or {file, zoom, x, y, img, full, t
 var background: Texture2D
 var background_file := ""
 var last_error := ""
+var hidden := false           # H on a PC: show the built-in tiles instead
 var incoming := {}             # pictures handed over by a browser: name -> bytes
 var _sync := 0
 var _defaults: Array = []
@@ -162,7 +163,14 @@ func _bytes(path: String) -> PackedByteArray:
 	return incoming[path] if path in incoming else FileAccess.get_file_as_bytes(path)
 
 func texture(i: int) -> Texture2D:
-	return _defaults[i] if slots[i] == null else slots[i].tex
+	return _defaults[i] if hidden or slots[i] == null else slots[i].tex
+
+func backdrop() -> Texture2D:
+	return null if hidden else background
+
+func toggle_hidden() -> void:
+	hidden = not hidden
+	changed.emit()
 
 func set_slot(i: int, path: String) -> bool:
 	var n := _copy_in(path, "tiles")
