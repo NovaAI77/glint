@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 7"   # shown on screen; raise it with every build
+const VERSION := "Version 8"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -466,7 +466,6 @@ func _process(dt: float) -> void:
 	energy = move_toward(energy, 0, dt * .6)
 	_lights.material.set_shader_parameter("energy", energy)
 	_lights.material.set_shader_parameter("dim", lerpf(.75, .5, backdrop.reveal))
-	backdrop.energy = energy + flash * 2.0
 	flash = move_toward(flash, 0, dt * 1.8)
 	_lights.material.set_shader_parameter("flash", flash * flash)
 	shown_score = lerpf(shown_score, score, 1 - exp(-10 * dt))

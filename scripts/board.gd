@@ -9,6 +9,7 @@ signal message(text: String)
 const N := BoardLogic.N
 const CELL := 98.0
 const SIZE := CELL * N
+const RECORD := 3 # tile type of the built-in record
 const RIMS := [Color("ff2e88"), Color("ffc93c"), Color("37d6ff"), Color("9a63ff"), Color("35e08a"), Color("ff7a3c"), Color("ffe9b8")]
 
 var logic := BoardLogic.new()
@@ -19,7 +20,7 @@ var chosen := Vector2i(-1, -1)
 var _press := Vector2i(-1, -1)
 var _press_at := Vector2.ZERO
 var _idle := 0.0
-var _hop := 1.0
+var _hop := 5.0
 var _wins := 0
 var _hint: Array = []
 var _mats: Array = []
@@ -62,8 +63,7 @@ func _ready() -> void:
 	refresh()
 
 func refresh() -> void:
-	for i in _mats.size(): # built-in pictures have their own acts, own pictures just lean in
-		_mats[i].set_shader_parameter("act", i if i >= 6 or Packs.hidden or Packs.slots[i] == null else -1)
+	_mats[RECORD].set_shader_parameter("record", _record_showing())
 	for row in tiles:
 		for t in row:
 			if t:
@@ -266,27 +266,27 @@ func _process(dt: float) -> void:
 	_idle += dt
 	_hop -= dt
 	if _hop <= 0:
-		_hop = randf_range(.5, 1.4)
-		_fidget(tiles[randi() % N][randi() % N])
+		_hop = randf_range(8, 14)
+		_spin_a_record()
 	if _idle > 7 and _hint.is_empty():
 		_hint = logic.find_move()
 
-## A small wobble, hop or squash, so the board never looks frozen.
-func _fidget(t: Tile) -> void:
+func _record_showing() -> bool:
+	return Packs.hidden or Packs.slots[RECORD] == null
+
+## The only thing tiles do by themselves: once in a while, one record spins.
+func _spin_a_record() -> void:
+	if not _record_showing():
+		return
+	var all := logic.cells_of(RECORD)
+	if all.is_empty():
+		return
+	var p: Vector2i = all.pick_random()
+	var t: Tile = tiles[p.y][p.x]
+	t.spin = 0
 	var tw := t.create_tween()
-	t.z_index = 1
-	match randi() % 3:
-		0:
-			for a in [.13, -.11, .07, 0.0]:
-				tw.tween_property(t, "rotation", a, .09).set_trans(Tween.TRANS_SINE)
-		1:
-			tw.tween_property(t, "scale", Vector2(1.1, .88), .09)
-			tw.tween_property(t, "scale", Vector2(.94, 1.12), .1)
-			tw.tween_property(t, "scale", Vector2.ONE, .3).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-		2:
-			tw.tween_property(t, "scale", Vector2.ONE * 1.12, .14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.tween_property(t, "scale", Vector2.ONE, .2)
-	tw.tween_callback(func(): t.z_index = 0)
+	tw.tween_property(t, "spin", 1.0, 2.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func(): t.spin = 0)
 
 func _unhint() -> void:
 	_hint = []
