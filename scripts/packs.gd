@@ -11,10 +11,6 @@ const CLIPS := ["avi", "ogv"]                                  # videos the game
 const MOVIES := ["mp4", "mov", "webm", "mkv", "m4v", "gif"]   # videos it converts first (PC)
 const SLOTS := 6
 const BOMB := preload("res://art/bomb.jpg") # kept loaded, or the tile turns white
-## Backgrounds that come with the game. Add a picture to art/backgrounds and list it here.
-const BUILT_IN := [
-	"res://art/backgrounds/01_club.jpg",
-]
 var root := ""
 var current := ""
 var slots: Array = []          # each is null or {file, zoom, x, y, img, full, tex}
@@ -24,20 +20,15 @@ var last_error := ""
 var hidden := false           # H on a PC: show the built-in tiles instead
 var incoming := {}             # pictures handed over by a browser: name -> bytes
 var _sync := 0
-var _defaults: Array = []
+var _kept: Array = []          # keeps the built-in pictures in memory while they are drawn
+var base: String = Themes.ORDER[0] # the built-in pack that fills any gaps
 
 func _ready() -> void:
-	for i in SLOTS:
-		_defaults.append(load("res://art/tile%d.jpg" % (i + 1)))
 	root = _find_root()
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
-	var names := list()
-	if names.is_empty():
-		_make_dirs("My pictures")
-		names = list()
-	var want: String = cfg.get_value("packs", "current", names[0])
-	open(want if want in names else names[0])
+	var want: String = cfg.get_value("packs", "current", "")
+	open(want if want in all() else Themes.ORDER[0])
 
 func _find_root() -> String:
 	if UI.web() or (OS.has_feature("mobile") and not OS.has_feature("editor")):
@@ -57,8 +48,32 @@ func _find_root() -> String:
 	DirAccess.make_dir_recursive_absolute(dir)
 	return dir
 
+## The player's own packs.
 func list() -> PackedStringArray:
-	return DirAccess.get_directories_at(root)
+	return PackedStringArray(Array(DirAccess.get_directories_at(root)).filter(func(n): return n not in Themes.ALL))
+
+func all() -> PackedStringArray:
+	return PackedStringArray(Themes.ORDER) + list()
+
+func is_built_in() -> bool:
+	return current in Themes.ALL
+
+func look() -> Dictionary:
+	return Themes.ALL[Themes.ORDER[0] if hidden else base]
+
+func cycle(by: int) -> void:
+	var names := all()
+	open(names[posmod(names.find(current) + by, names.size())])
+
+## Built-in packs can't be changed, so adding a picture to one starts the player's own version of it.
+func _ensure_own() -> void:
+	if not is_built_in():
+		return
+	var n := "My " + current
+	if n in list():
+		open(n)
+	else:
+		create(n)
 
 func dir() -> String:
 	return root.path_join(current)
@@ -72,7 +87,7 @@ func clean_name(n: String) -> String:
 	return n.strip_edges().validate_filename().replace("_", " ").strip_edges().trim_suffix(".").left(40).strip_edges()
 
 func _taken(n: String) -> bool:
-	for x in list():
+	for x in all():
 		if x.to_lower() == n.to_lower():
 			return true
 	return false
@@ -85,10 +100,17 @@ func create(n: String) -> bool:
 	if not _make_dirs(n):
 		last_error = "Couldn't make that folder."
 		return false
+	var f := FileAccess.open(root.path_join(n).path_join("pack.json"), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"base": base, "slots": []}))
+		f.close()
 	open(n)
 	return true
 
 func rename(n: String) -> bool:
+	if is_built_in():
+		last_error = "Built-in packs keep their names."
+		return false
 	n = clean_name(n)
 	if n == current:
 		return true
@@ -111,6 +133,21 @@ func open(n: String) -> void:
 
 ## Reads the folder again, so pictures dropped in with Explorer show up.
 func reload() -> void:
+	_reload()
+	_kept = []
+	for t in [Themes.ALL[base], Themes.ALL[Themes.ORDER[0]]]:
+		for i in SLOTS:
+			_kept.append(load(t.tiles % (i + 1)))
+	changed.emit()
+
+func _reload() -> void:
+	if is_built_in():
+		base = current
+		slots = []
+		slots.resize(SLOTS)
+		backgrounds = []
+		_seen.clear()
+		return
 	_make_dirs(current)
 	var saved := {}
 	var f := FileAccess.open(dir().path_join("pack.json"), FileAccess.READ)
@@ -118,6 +155,9 @@ func reload() -> void:
 		var j = JSON.parse_string(f.get_as_text())
 		if j is Dictionary:
 			saved = j
+	base = str(saved.get("base", Themes.ORDER[0]))
+	if base not in Themes.ALL:
+		base = Themes.ORDER[0]
 	var files := _pictures_in(dir().path_join("tiles"))
 	var old = saved.get("slots", [])
 	slots = []
@@ -136,15 +176,16 @@ func reload() -> void:
 	backgrounds = _files_in(dir().path_join("background"), EXT + CLIPS)
 	_seen.clear()
 	save()
-	changed.emit()
 
 func save() -> void:
+	if is_built_in():
+		return
 	var out := []
 	for s in slots:
 		out.append(null if s == null else {"file": s.file, "zoom": s.zoom, "x": s.x, "y": s.y})
 	var f := FileAccess.open(dir().path_join("pack.json"), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"slots": out}, "\t"))
+		f.store_string(JSON.stringify({"base": base, "slots": out}, "\t"))
 
 	if UI.web():
 		_keep()
@@ -166,18 +207,28 @@ func _bytes(path: String) -> PackedByteArray:
 func texture(i: int) -> Texture2D:
 	if i >= SLOTS:
 		return BOMB
-	return _defaults[i] if hidden or slots[i] == null else slots[i].tex
+	return load(look().tiles % (i + 1)) if shows_default(i) else slots[i].tex
+
+func shows_default(i: int) -> bool:
+	return hidden or slots[i] == null
 
 func _own_backgrounds() -> bool:
 	return not hidden and not backgrounds.is_empty()
 
 func backdrop_count() -> int:
-	return backgrounds.size() if _own_backgrounds() else BUILT_IN.size()
+	return backgrounds.size() if _own_backgrounds() else look().backgrounds.size()
 
 func backdrop_key(i: int) -> String:
 	if _own_backgrounds():
 		return dir().path_join("background").path_join(backgrounds[i % backgrounds.size()])
-	return BUILT_IN[i % BUILT_IN.size()]
+	return _built_in_bg(i)[0]
+
+func _built_in_bg(i: int) -> Array:
+	return look().backgrounds[i % look().backgrounds.size()]
+
+## Where the subject is, for screens too narrow to show the whole picture.
+func backdrop_focus(i: int) -> float:
+	return .5 if _own_backgrounds() else _built_in_bg(i)[1]
 
 ## A Texture2D or a VideoStream. Pictures that won't open fall back to a built-in one.
 func backdrop(i: int) -> Resource:
@@ -191,11 +242,11 @@ func backdrop(i: int) -> Resource:
 	if key.get_extension().to_lower() == "avi":
 		if key not in _seen:
 			_seen[key] = MotionClip.open(key)
-		return _seen[key] if _seen[key] else load(BUILT_IN[i % BUILT_IN.size()])
+		return _seen[key] if _seen[key] else load(_built_in_bg(i)[0])
 	if key not in _seen:
 		var img := load_image(key, 1920 if UI.phone() else 2560)
 		if img == null:
-			return load(BUILT_IN[i % BUILT_IN.size()])
+			return load(_built_in_bg(i)[0])
 		if _seen.size() > 3:
 			_seen.clear()
 		_seen[key] = ImageTexture.create_from_image(img)
@@ -206,6 +257,7 @@ func toggle_hidden() -> void:
 	changed.emit()
 
 func set_slot(i: int, path: String) -> bool:
+	_ensure_own()
 	var n := _copy_in(path, "tiles")
 	if n == "":
 		return false
@@ -238,6 +290,9 @@ func remove_slot(i: int) -> void:
 
 ## Returns how many were added.
 func add_backgrounds(paths: PackedStringArray) -> int:
+	if paths.is_empty():
+		return 0
+	_ensure_own()
 	var n := 0
 	for p in paths:
 		if _copy_in(p, "background") != "":
@@ -251,6 +306,7 @@ func add_movie(path: String) -> bool:
 	if tool == "":
 		last_error = "Videos need FFmpeg. In PowerShell run: winget install Gyan.FFmpeg  Then restart the game."
 		return false
+	_ensure_own()
 	var pack := dir()
 	var made := pack.path_join("unused/converting.avi")
 	DirAccess.make_dir_recursive_absolute(made.get_base_dir())
@@ -267,7 +323,8 @@ func add_movie(path: String) -> bool:
 	if FileAccess.file_exists(folder.path_join(base + ".ogv")): # an older, glitchy copy of this clip
 		DirAccess.rename_absolute(folder.path_join(base + ".ogv"), pack.path_join("unused").path_join(_free_name(pack.path_join("unused"), base + ".ogv")))
 	DirAccess.rename_absolute(made, folder.path_join(_free_name(folder, base + ".avi")))
-	reload()
+	if pack == dir(): # the player may have switched packs meanwhile
+		reload()
 	return true
 
 func _ffmpeg() -> String:

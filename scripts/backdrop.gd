@@ -44,6 +44,7 @@ func _add(res: Resource, fade: float) -> void:
 		t.stretch_mode = TextureRect.STRETCH_SCALE
 		s = t
 	s.mouse_filter = MOUSE_FILTER_IGNORE
+	s.set_meta("focus", Packs.backdrop_focus(index))
 	add_child(s)
 	if s is VideoStreamPlayer:
 		s.play()
@@ -74,7 +75,7 @@ func _process(dt: float) -> void:
 			pic = s.get_video_texture().get_size()
 		var zoom := 1.0 + _push
 		s.size = pic * maxf(size.x / pic.x, size.y / pic.y) * zoom
-		s.position = (size - s.size) / 2
+		s.position = Vector2(clampf(size.x / 2 - s.size.x * s.get_meta("focus"), size.x - s.size.x, 0), (size.y - s.size.y) / 2)
 	_watch_video(dt)
 
 func _watch_video(dt: float) -> void:

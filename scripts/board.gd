@@ -272,7 +272,7 @@ func _process(dt: float) -> void:
 		_hint = logic.find_move()
 
 func _record_showing() -> bool:
-	return Packs.hidden or Packs.slots[RECORD] == null
+	return Packs.look().record and Packs.shows_default(RECORD)
 
 ## The only thing tiles do by themselves: once in a while, one record spins.
 func _spin_a_record() -> void:
@@ -384,7 +384,10 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		big = big or f.kind in ["nova", "big"]
 	if chain >= 4 or big:
 		_slow_down()
-	Sfx.play("match%d" % mini(chain, 8))
+	var speaks := Packs.look().has("voices")
+	Sfx.play("match%d" % mini(chain, 8), 1.0, -9.0 if speaks else 0.0)
+	if speaks:
+		_speak(hits, chain, big)
 	if UI.phone():
 		Input.vibrate_handheld(mini(12 + chain * 8 + s.fx.size() * 10, 90))
 	var tw := create_tween().set_parallel()
@@ -430,6 +433,23 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		_shake(minf(3.0 + chain * 1.5 + s.fx.size() * 1.6 + (10.0 if big else 0.0), 20.0))
 	tw.tween_interval(last + .2)
 	await tw.finished
+
+## One voice per match, from whoever there was most of. Big moments set everybody off.
+func _speak(hits: Array, chain: int, big: bool) -> void:
+	if chain >= 4 or big:
+		Sfx.play_file(Packs.look().everybody, randf_range(.96, 1.05))
+		return
+	var count := {}
+	for p in hits:
+		var k: int = tiles[p.y][p.x].type
+		if k < Packs.SLOTS and Packs.shows_default(k):
+			count[k] = count.get(k, 0) + 1
+	var who := -1
+	for k in count:
+		if who < 0 or count[k] > count[who]:
+			who = k
+	if who >= 0:
+		Sfx.speak(who)
 
 func _drop() -> void:
 	var falls := logic.collapse()

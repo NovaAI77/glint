@@ -197,7 +197,7 @@ func _card(parent: Control, r: Rect2, rim: Color) -> Button:
 
 func open_screen() -> void:
 	show()
-	_say("")
+	_say("Add a picture to make your own version of this pack." if Packs.is_built_in() else "")
 	Packs.reload()
 
 func close() -> void:
@@ -219,7 +219,7 @@ func _select(i: int) -> void:
 
 func _refresh() -> void:
 	_packs.clear()
-	for n in Packs.list():
+	for n in Packs.all():
 		_packs.add_item(n)
 		if n == Packs.current:
 			_packs.select(_packs.item_count - 1)
@@ -244,6 +244,8 @@ func _refresh() -> void:
 	_ui.remove.disabled = not has
 	_ui.reset.disabled = not has
 	_ui.bg_remove.disabled = not own
+	_ui.rename.disabled = Packs.is_built_in()
+	_ui.folder.disabled = Packs.is_built_in()
 	_zoom.editable = has
 	_zoom.set_value_no_signal(Packs.slots[pick].zoom if has else 1.0)
 	_editor.mouse_default_cursor_shape = CURSOR_DRAG if has else CURSOR_POINTING_HAND

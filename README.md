@@ -33,7 +33,7 @@ On PC, backgrounds can be videos too: add an MP4 in **Change pictures** and the 
 
 Finish a level and the tiles fall away to show the background.
 
-The built-in backgrounds are in `art/backgrounds`, listed at the top of `scripts/packs.gd`.
+The built-in packs (Nightclub, Dogs) are listed in `scripts/themes.gd`, with notes on adding one.
 
 JPG, PNG, WebP and BMP work. The `pictures` folder is left out of this repo on purpose.
 
@@ -43,7 +43,12 @@ JPG, PNG, WebP and BMP work. The `pictures` folder is left out of this repo on p
 |---|---|
 | `scripts/board_logic.gd` | Match-3 rules |
 | `scripts/board.gd` | Board, input and effects |
+| `scripts/themes.gd` | Built-in packs |
 | `scripts/packs.gd` | Picture packs |
 | `scripts/pictures_screen.gd` | Change pictures screen |
 | `scripts/main.gd` | Layouts, levels and score |
 | `shaders/`, `art/`, `sfx/`, `fonts/` | Look and sound |
+
+## Publishing the web version
+
+Export the **Web** preset to `play/index.html`, run `python tools/publish_web.py`, then commit and push.

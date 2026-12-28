@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 8"   # shown on screen; raise it with every build
+const VERSION := "Version 9"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100
@@ -147,7 +147,9 @@ func _place_wide() -> void:
 	_set_board(496, (900 - Board.SIZE) / 2, 1)
 	UI.put(_ui.side, 1316, 416, 262, 444)
 	_text(_ui.pack_cap, 18, L, 20, 10, 222, 28)
-	_text(_ui.pack, 24, L, 20, 34, 222, 36)
+	_text(_ui.pack, 22, L, 20, 36, 132, 34)
+	UI.put(_ui.prev, 156, 26, 41, 42)
+	UI.put(_ui.next, 201, 26, 41, 42)
 	for i in 6:
 		UI.put(_pack_pics[i], 20 + i * 37.6, 76, 34, 34)
 	UI.put(_ui.change, 20, 124, 222, 56)
@@ -185,7 +187,9 @@ func _place_tall(h: float) -> void:
 	y += frame + gap
 	UI.put(_ui.side, 24, y, 852, 340)
 	_text(_ui.pack_cap, 22, C, 0, 10, 852, 30)
-	_text(_ui.pack, 28, C, 40, 38, 772, 40)
+	_text(_ui.pack, 30, C, 150, 38, 552, 40)
+	UI.put(_ui.prev, 24, 14, 110, 66)
+	UI.put(_ui.next, 718, 14, 110, 66)
 	for i in 6:
 		UI.put(_pack_pics[i], 426 - 3 * 84 - 25 + i * 94, 84, 84, 84)
 	UI.put(_ui.change, 24, 180, 388, 138)
@@ -267,6 +271,8 @@ func _right() -> void:
 		t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		p.add_child(t)
 		_pack_pics.append(t)
+	_ui.prev = UI.button(p, "<", Rect2(), _switch_pack.bind(-1))
+	_ui.next = UI.button(p, ">", Rect2(), _switch_pack.bind(1))
 	_ui.change = UI.button(p, "Change pictures", Rect2(), _open_pics, true)
 	_ui.restart = UI.button(p, "Restart level", Rect2(), start_level_if_idle)
 	_ui.new_game = UI.button(p, "New game", Rect2(), func(): if not board.busy: level = 1; start_level())
@@ -351,6 +357,11 @@ func _sound() -> void:
 	Sfx.play("select")
 	_save()
 
+func _switch_pack(by: int) -> void:
+	if not Packs.hidden:
+		Packs.cycle(by)
+		Sfx.play("select")
+
 func _open_pics() -> void:
 	if Packs.hidden:
 		return
@@ -359,7 +370,8 @@ func _open_pics() -> void:
 	pics.open_screen()
 
 func _pack_changed() -> void:
-	_ui.pack.text = "Classic" if Packs.hidden else Packs.current
+	_ui.pack.text = Themes.ORDER[0] if Packs.hidden else Packs.current
+	_lights.material.set_shader_parameter("club", 1.0 if Packs.look().club else 0.0)
 	for i in 6:
 		_pack_pics[i].texture = Packs.texture(i)
 	if is_node_ready():

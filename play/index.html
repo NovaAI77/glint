@@ -93,6 +93,15 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <meta name="theme-color" content="#17040e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="description" content="A match-3 game where the tiles are your own pictures."><style>html,body{background:#17040e!important;overscroll-behavior:none}#status{background:#17040e!important}#status-progress{accent-color:#ff2e88}#status::before{content:'Loading Glint';color:#ff7cb4;font:600 24px system-ui,sans-serif;margin-bottom:16px}</style>
+	<script>
+(async () => {
+	try {
+		const r = await fetch('version.txt?' + Date.now(), { cache: 'no-store' });
+		const v = r.ok ? (await r.text()).trim() : '';
+		if (/^[0-9a-f]{10}$/.test(v) && v !== '5af6ebf87d' && !location.search.includes(v)) location.replace('./?v=' + v);
+	} catch (e) {}
+})();
+</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +120,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1628584,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","mainPack":"glint-5af6ebf87d.pck","experimentalVK":false,"fileSizes":{"glint-5af6ebf87d.pck":3189772,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
