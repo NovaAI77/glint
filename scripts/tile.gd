@@ -8,9 +8,12 @@ var spin := 0.0: # 0 to 1 takes the record round twice
 	set(v):
 		spin = v
 		queue_redraw()
-var ghost := 0.0: # 1 lets the picture behind show through
+const SMALL := .74
+var ghost := 0.0: # 1 draws the tile smaller, so the picture behind shows around it
 	set(v):
 		ghost = v
+		if _mark:
+			_mark.scale = Vector2.ONE * lerpf(1, SMALL, ghost)
 		queue_redraw()
 var _mark: Node2D
 
@@ -22,6 +25,7 @@ func setup(t: int, mat: Material, kind := 0) -> void:
 	if kind > 0 and _mark == null:
 		_mark = Node2D.new()
 		_mark.draw.connect(_draw_mark)
+		_mark.scale = Vector2.ONE * lerpf(1, SMALL, ghost)
 		add_child(_mark)
 	if _mark:
 		_mark.visible = kind > 0
@@ -35,7 +39,8 @@ func _process(_dt: float) -> void:
 	_mark.queue_redraw()
 
 func _draw() -> void:
-	draw_texture_rect(Packs.texture(type), Rect2(-QUAD / 2, -QUAD / 2, QUAD, QUAD), false, Color(spin, ghost, 0))
+	var q := QUAD * lerpf(1, SMALL, ghost)
+	draw_texture_rect(Packs.texture(type), Rect2(-q / 2, -q / 2, q, q), false, Color(spin, ghost, 0))
 
 func _draw_mark() -> void:
 	var t := Time.get_ticks_msec() * .001

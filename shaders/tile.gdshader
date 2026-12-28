@@ -38,5 +38,7 @@ void fragment() {
 	col = mix(col, rc, edge);
 	float inside = 1.0 - smoothstep(-aa, aa, d);
 	float glow = exp(-max(d, 0.0) * 42.0) * 0.45 * (1.0 - smoothstep(0.045, 0.07, d));
-	COLOR = vec4(mix(rim.rgb, col, inside), max(inside * (1.0 - ghost * 0.60 * (1.0 - edge)), glow));
+	// Over an uncovered spot the glow turns into a dark shadow, which lifts the tile off the picture.
+	float shadow = exp(-max(d, 0.0) * 30.0) * 0.8 * (1.0 - smoothstep(0.045, 0.07, d));
+	COLOR = vec4(mix(mix(rim.rgb, vec3(0.03, 0.0, 0.015), ghost), col, inside), max(inside, mix(glow, shadow, ghost)));
 }
