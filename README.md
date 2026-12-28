@@ -6,6 +6,8 @@ A match-3 game where the tiles are your own pictures. Made in Godot 4.5.1 for PC
 
 In a browser, on a computer or phone: https://novaai77.github.io/glint/
 
+Windows version, for using your own pictures: [download the zip](https://github.com/NovaAI77/glint/raw/windows/Glint-Windows.zip), extract it and run `Glint.exe`.
+
 Pictures you add there stay in that browser. They are never uploaded.
 
 ## Run it
