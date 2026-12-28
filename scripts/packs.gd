@@ -2,6 +2,7 @@ extends Node
 ## Picture packs. Everything lives in plain folders the player can open:
 ##   pictures/<pack name>/tiles/        up to 6 pictures, one for each tile
 ##   pictures/<pack name>/background/   pictures and videos that take turns behind the board
+##   pictures/<pack name>/bomb.jpg      a picture for the bomb, if the pack has its own
 ##   pictures/<pack name>/pack.json     which picture goes where, and its crop
 ## Pictures that are removed or replaced are moved to an "unused" folder, never deleted.
 signal changed
@@ -16,6 +17,8 @@ var slots: Array = []          # each is null or {file, zoom, x, y, img, full, t
 var backgrounds: Array = []    # file names, in the order they take turns
 var _seen := {}                # the last few backgrounds loaded
 var last_error := ""
+var bomb: Texture2D            # the pack's own bomb picture, or null
+var loaded := ""               # the zip pack it came from, or "" once it's changed by hand
 var hidden := false           # H on a PC: show the built-in tiles instead
 var incoming := {}             # pictures handed over by a browser: name -> bytes
 var _sync := 0
@@ -143,6 +146,8 @@ func reload() -> void:
 	changed.emit()
 
 func _reload() -> void:
+	bomb = null
+	loaded = ""
 	if is_built_in():
 		base = current
 		slots = []
@@ -160,6 +165,16 @@ func _reload() -> void:
 	base = str(saved.get("base", Themes.ORDER[0]))
 	if base not in Themes.ALL:
 		base = Themes.ORDER[0]
+	loaded = str(saved.get("loaded", ""))
+	for f2 in _pictures_in(dir()):
+		if f2.get_basename().to_lower() == "bomb":
+			var img := load_image(dir().path_join(f2), 1024)
+			if img:
+				var side := mini(img.get_width(), img.get_height())
+				img = img.get_region(Rect2i((img.get_size() - Vector2i.ONE * side) / 2, Vector2i.ONE * side))
+				img.resize(256, 256, Image.INTERPOLATE_LANCZOS)
+				img.generate_mipmaps()
+				bomb = ImageTexture.create_from_image(img)
 	var files := _pictures_in(dir().path_join("tiles"))
 	var old = saved.get("slots", [])
 	slots = []
@@ -187,7 +202,7 @@ func save() -> void:
 		out.append(null if s == null else {"file": s.file, "zoom": s.zoom, "x": s.x, "y": s.y})
 	var f := FileAccess.open(dir().path_join("pack.json"), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"base": base, "slots": out}, "\t"))
+		f.store_string(JSON.stringify({"base": base, "slots": out, "loaded": loaded}, "\t"))
 
 	if UI.web():
 		_keep()
@@ -208,7 +223,7 @@ func _bytes(path: String) -> PackedByteArray:
 
 func texture(i: int) -> Texture2D:
 	if i >= SLOTS:
-		return load(look().bomb)
+		return bomb if bomb and not hidden else load(look().bomb)
 	return load(look().tiles % (i + 1)) if shows_default(i) else slots[i].tex
 
 func shows_default(i: int) -> bool:
@@ -267,6 +282,7 @@ func set_slot(i: int, path: String) -> bool:
 	if slots[i] != null:
 		_retire("tiles", slots[i].file)
 	slots[i] = s
+	loaded = ""
 	save()
 	changed.emit()
 	return true
@@ -288,6 +304,7 @@ func remove_slot(i: int) -> void:
 		return
 	_retire("tiles", slots[i].file)
 	slots[i] = null
+	_changed_by_hand()
 	reload()
 
 ## Returns how many were added.
@@ -299,6 +316,7 @@ func add_backgrounds(paths: PackedStringArray) -> int:
 	for p in paths:
 		if _copy_in(p, "background") != "":
 			n += 1
+	_changed_by_hand()
 	reload()
 	return n
 
@@ -326,6 +344,7 @@ func add_movie(path: String) -> bool:
 		DirAccess.rename_absolute(folder.path_join(base + ".ogv"), pack.path_join("unused").path_join(_free_name(pack.path_join("unused"), base + ".ogv")))
 	DirAccess.rename_absolute(made, folder.path_join(_free_name(folder, base + ".avi")))
 	if pack == dir(): # the player may have switched packs meanwhile
+		_changed_by_hand()
 		reload()
 	return true
 
@@ -338,7 +357,164 @@ func _ffmpeg() -> String:
 func remove_background(i: int) -> void:
 	if i < backgrounds.size():
 		_retire("background", backgrounds[i])
+		_changed_by_hand()
 	reload()
+
+func _changed_by_hand() -> void:
+	loaded = ""
+	save()
+
+# ---------------------------------------------------------------- loading a pack from a zip
+## The zip can hold one pack or several. Each is a folder with "tiles" and "background" in it
+## (just like the ones in "pictures"), or simply a folder of pictures: the first six become
+## tiles and the rest backgrounds. Loading a newer zip of the same pack replaces it.
+## Returns a line to show the player.
+func load_zip(path: String) -> String:
+	var where := path
+	if path in incoming: # the zip reader needs a real file
+		where = "user://loading.zip"
+		var f := FileAccess.open(where, FileAccess.WRITE)
+		if f == null or not f.store_buffer(incoming[path]):
+			return "There isn't enough room to open that pack."
+		f.close()
+	var zip := ZIPReader.new()
+	if zip.open(where) != OK:
+		return "%s isn't a zip file, or it's damaged." % path.get_file()
+	var zip_name := RegEx.create_from_string("\\s*\\(\\d+\\)$").sub(path.get_file().get_basename(), "") # "Sports (1)" is a second download
+	var found := _sort_zip(zip, zip_name)
+	var done := PackedStringArray()
+	var skipped := 0
+	for n in found:
+		var got := _load_pack(zip, n, found[n])
+		skipped += got.skipped
+		if got.text != "":
+			done.append(got.text)
+	zip.close()
+	if where != path:
+		DirAccess.remove_absolute(where)
+	if done.is_empty():
+		return "No pictures found in %s. It needs JPG, PNG or WebP pictures." % path.get_file()
+	return "%s.%s" % [". ".join(done), " %d %s skipped." % [skipped, "file" if skipped == 1 else "files"] if skipped else ""]
+
+## Works out which pack each file in the zip belongs to: name -> {tiles, background, bomb, info, skipped}
+func _sort_zip(zip: ZIPReader, zip_name: String) -> Dictionary:
+	var out := {}
+	var loose := {}
+	var files := Array(zip.get_files())
+	files.sort_custom(func(a, b): return a.naturalnocasecmp_to(b) < 0)
+	for f in files:
+		var clean: String = f.replace("\\", "/")
+		var parts := clean.split("/")
+		var file := parts[-1]
+		if file == "" or file.begins_with(".") or "__MACOSX" in parts or "unused" in parts:
+			continue
+		parts.resize(parts.size() - 1)
+		var sub := ""
+		if parts.size() > 0 and parts[-1].to_lower() in ["tiles", "tile", "background", "backgrounds"]:
+			sub = "tiles" if parts[-1].to_lower().begins_with("tile") else "background"
+			parts.resize(parts.size() - 1)
+		var n := clean_name(parts[-1] if parts.size() > 0 else zip_name)
+		if n == "":
+			n = "Loaded pack"
+		if n not in out:
+			out[n] = {"tiles": [], "background": [], "bomb": "", "info": "", "skipped": 0}
+			loose[n] = []
+		var kind := file.get_extension().to_lower()
+		var stem := file.get_basename().to_lower()
+		if file.to_lower() == "pack.json":
+			out[n].info = f
+		elif kind in CLIPS and not UI.web() and not UI.phone():
+			out[n].background.append(f)
+		elif kind not in EXT:
+			if kind in CLIPS + MOVIES + ["heic", "heif", "avif", "tif", "tiff"]:
+				out[n].skipped += 1
+		elif sub != "":
+			out[n][sub].append(f)
+		elif stem == "bomb":
+			out[n].bomb = f
+		elif stem.begins_with("tile"):
+			out[n].tiles.append(f)
+		elif stem.begins_with("bg") or stem.begins_with("back"):
+			out[n].background.append(f)
+		else:
+			loose[n].append(f)
+	for n in out:
+		for f in loose[n]:
+			out[n]["tiles" if out[n].tiles.size() < SLOTS else "background"].append(f)
+	return out
+
+func _load_pack(zip: ZIPReader, n: String, from: Dictionary) -> Dictionary:
+	var skipped: int = from.skipped
+	var good := [] # check everything opens before touching a pack that's already here
+	var count := {"tiles": 0, "background": 0, "": 0}
+	for sub in ["tiles", "background", ""]:
+		for f in (from[sub] if sub != "" else ([from.bomb] if from.bomb != "" else [])):
+			var b := zip.read_file(f)
+			if f.get_extension().to_lower() not in CLIPS:
+				b = _slim(b)
+			if b.is_empty():
+				skipped += 1
+				continue
+			good.append([sub, f.replace("\\", "/").get_file().validate_filename() if sub != "" else "bomb." + f.get_extension().to_lower(), b])
+			count[sub] += 1
+	if good.is_empty():
+		return {"text": "", "skipped": skipped}
+	if n in Themes.ALL:
+		n = "My " + n
+	var source := n
+	var update := false
+	for mine in list():
+		var file := root.path_join(mine).path_join("pack.json")
+		var j = JSON.parse_string(FileAccess.get_file_as_string(file)) if FileAccess.file_exists(file) else null
+		if j is Dictionary and str(j.get("loaded", "")) == source:
+			update = true
+			n = mine
+			break
+	if not update: # never write over a pack made by hand
+		var plain := n
+		var i := 2
+		while _taken(n):
+			n = "%s %d" % [plain, i]
+			i += 1
+	current = n
+	_make_dirs(n)
+	if update:
+		for sub in ["tiles", "background", ""]:
+			for f in _files_in(dir().path_join(sub), EXT + CLIPS):
+				if UI.web(): # nobody can get at the "unused" folder there, so don't fill the phone up
+					DirAccess.remove_absolute(dir().path_join(sub).path_join(f))
+				else:
+					_retire(sub, f)
+	var full := false
+	for g in good:
+		var d: String = dir().path_join(g[0])
+		var out := FileAccess.open(d.path_join(_free_name(d, g[1])), FileAccess.WRITE)
+		if out == null or not out.store_buffer(g[2]):
+			full = true
+	var info = JSON.parse_string(zip.read_file(from.info).get_string_from_utf8()) if from.info != "" else null
+	var keep := {"base": Themes.ORDER[0], "slots": [], "loaded": source}
+	if info is Dictionary:
+		for k in ["base", "slots"]:
+			keep[k] = info.get(k, keep[k])
+	var p := FileAccess.open(dir().path_join("pack.json"), FileAccess.WRITE)
+	if p:
+		p.store_string(JSON.stringify(keep))
+		p.close()
+	open(n)
+	if full:
+		return {"text": "Ran out of room, so %s is missing some pictures" % n, "skipped": skipped}
+	return {"text": "%s %s: %d %s and %d %s" % [n, "updated" if update else "loaded", count.tiles, "tile" if count.tiles == 1 else "tiles",
+			count.background, "background" if count.background == 1 else "backgrounds"], "skipped": skipped}
+
+## Checks a picture opens. On a phone or the web, big ones are shrunk so packs don't fill the storage.
+func _slim(b: PackedByteArray) -> PackedByteArray:
+	incoming["slim"] = b
+	var small := UI.web() or UI.phone()
+	var img := load_image("slim", 1600 if small else 16384)
+	incoming.erase("slim")
+	if img == null:
+		return PackedByteArray()
+	return img.save_jpg_to_buffer(.9) if small and b.size() > 700000 else b
 
 func set_crop(i: int, zoom: float, x: float, y: float, final := true) -> void:
 	var s = slots[i]

@@ -43,9 +43,46 @@ window.glintPick = function (many, done) {
 };
 """
 
-static func choose(many: bool, then: Callable, say: Callable) -> void:
+const ZIP_JS := """
+window.glintZip = function (done) {
+	if (window.glintInput) window.glintInput.remove();
+	const input = window.glintInput = document.createElement('input');
+	input.type = 'file';
+	input.accept = '.zip,application/zip,application/x-zip-compressed';
+	input.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';
+	document.body.appendChild(input);
+	input.addEventListener('change', async () => {
+		const file = input.files[0];
+		input.remove();
+		if (!file) return;
+		if (file.size > 200e6) return done(file.name, null);
+		done(file.name, await file.arrayBuffer());
+	});
+	input.click();
+};
+"""
+static var _zip_callback: JavaScriptObject
+
+static func _choose_zip() -> void:
+	if _zip_callback == null:
+		JavaScriptBridge.eval(ZIP_JS, true)
+		_zip_callback = JavaScriptBridge.create_callback(_got_zip)
+	JavaScriptBridge.get_interface("window").glintZip(_zip_callback)
+
+static func _got_zip(args: Array) -> void:
+	if args.size() < 2 or args[1] == null:
+		_say.call("That pack is too big for the browser. Keep it under 200 MB.")
+		return
+	var path := str(args[0]).get_file()
+	Packs.incoming[path] = JavaScriptBridge.js_buffer_to_packed_byte_array(args[1])
+	_then.call(PackedStringArray([path])) # the pictures screen clears it once it's loaded
+
+static func choose(many: bool, then: Callable, say: Callable, zip := false) -> void:
 	_then = then
 	_say = say
+	if zip:
+		_choose_zip()
+		return
 	if _callback == null:
 		JavaScriptBridge.eval(JS, true)
 		_callback = JavaScriptBridge.create_callback(_got)

@@ -41,6 +41,7 @@ func _ready() -> void:
 	Disco.dress(_packs, Disco.PLUM)
 	_ui.new = UI.button(panel, "New pack", Rect2(), func(): _ask("Name the new pack", "", Packs.create), false, Disco.GREEN, "plus")
 	_ui.rename = UI.button(panel, "Rename", Rect2(), func(): _ask("Rename this pack", Packs.current, Packs.rename), false, Disco.GOLD, "")
+	_ui.load = UI.button(panel, "Load pack", Rect2(), func(): _open(false, _load_pack, false, true), false, Disco.VIOLET, "load")
 	_ui.folder = UI.button(panel, "Open folder", Rect2(), func(): OS.shell_open(Packs.dir()), false, Disco.CYAN, "")
 	for i in 6:
 		var b := _card(panel, Rect2(0, 0, 182, 182), Board.RIMS[i])
@@ -95,15 +96,18 @@ func place(tall: bool, area: Vector2) -> void:
 	var phone := UI.phone()
 	_ui.folder.visible = not tall and not phone and not UI.web()
 	_ui.drop.visible = not tall and not phone
+	_ui.new.text = "New" if tall else "New pack"
+	_ui.load.text = "Load" if tall else "Load pack"
 	if tall:
 		var top := maxf(16, (area.y - 1370) / 2)
 		UI.put(_ui.panel, 20, top, 860, 1286)
 		UI.put(_ui.title, 36, 26, 560, 64)
 		UI.put(_ui.done, 654, 26, 170, 68)
 		_ui.pack.hide()
-		UI.put(_packs, 36, 114, 420, 60)
-		UI.put(_ui.new, 470, 114, 170, 60)
-		UI.put(_ui.rename, 654, 114, 170, 60)
+		UI.put(_packs, 36, 114, 300, 60)
+		UI.put(_ui.new, 350, 114, 146, 60)
+		UI.put(_ui.load, 510, 114, 156, 60)
+		UI.put(_ui.rename, 680, 114, 144, 60)
 		ed = 500
 		UI.put(_editor, 180, 196, ed, ed)
 		UI.put(_ui.zoom, 36, 710, 74, 56)
@@ -127,9 +131,10 @@ func place(tall: bool, area: Vector2) -> void:
 		_ui.pack.show()
 		UI.put(_ui.pack, 44, 112, 60, 48)
 		UI.put(_packs, 100, 112, 300, 48)
-		UI.put(_ui.new, 414, 112, 130, 48)
-		UI.put(_ui.rename, 556, 112, 116, 48)
-		UI.put(_ui.folder, 684, 112, 146, 48)
+		UI.put(_ui.new, 416, 112, 156, 48)
+		UI.put(_ui.load, 588, 112, 160, 48)
+		UI.put(_ui.rename, 764, 112, 120, 48)
+		UI.put(_ui.folder, 900, 112, 160, 48)
 		ed = 430
 		UI.put(_editor, 826, 186, ed, ed)
 		UI.put(_ui.zoom, 826, 628, 60, 40)
@@ -296,21 +301,31 @@ func _commit() -> void:
 		Packs.set_crop(pick, s.zoom, s.x, s.y)
 
 # ---------------------------------------------------------------- choosing files
-func _open(many: bool, then: Callable, video := false) -> void:
-	_dialog.filters = PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp,*.bmp%s;Pictures" % (",*.avi,*.ogv,*.mp4,*.mov,*.webm,*.mkv,*.m4v,*.gif" if video else "")])
+func _open(many: bool, then: Callable, video := false, zip := false) -> void:
+	_dialog.filters = PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp,*.bmp%s;Pictures" % (",*.avi,*.ogv,*.mp4,*.mov,*.webm,*.mkv,*.m4v,*.gif" if video else "")]) if not zip else PackedStringArray(["*.zip;Picture packs"])
 	_on_files = then
 	if UI.web():
-		WebPictures.choose(many, func(p): _on_files.call(p), _say)
+		WebPictures.choose(many, func(p): _on_files.call(p), _say, zip)
 		return
 	if OS.get_name() == "iOS": # Godot can't open the iPhone photo picker by itself
-		_say("In the Files app, put pictures in Glint > pictures > %s > tiles." % Packs.current)
+		_say("In the Files app, put the pack's folder in Glint > pictures." if zip else "In the Files app, put pictures in Glint > pictures > %s > tiles." % Packs.current)
 		return
-	if OS.get_name() == "Android":
+	if OS.get_name() == "Android" and not zip:
 		var ask := "android.permission.READ_MEDIA_IMAGES" if int(OS.get_version()) >= 13 else "android.permission.READ_EXTERNAL_STORAGE"
 		if not OS.request_permission(ask):
 			await get_tree().on_request_permissions_result
 	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES if many else FileDialog.FILE_MODE_OPEN_FILE
 	_dialog.popup_centered()
+
+func _load_pack(p: PackedStringArray) -> void:
+	_say("Loading %s..." % p[0].get_file())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var said := Packs.load_zip(p[0])
+	Packs.incoming.clear()
+	_bg = 0
+	_refresh()
+	_say(said)
 
 func _choose() -> void:
 	_open(false, func(p): _say("Picture added. Drag it to set what shows." if Packs.set_slot(pick, p[0]) else Packs.last_error))
@@ -349,6 +364,9 @@ func _add(p: PackedStringArray) -> void:
 
 func _dropped(p: PackedStringArray) -> void:
 	if not is_visible_in_tree() or _namer.visible:
+		return
+	if p[0].get_extension().to_lower() == "zip":
+		_load_pack(p)
 		return
 	var clips := PackedStringArray(Array(p).filter(func(f): return f.get_extension().to_lower() in Packs.CLIPS + Packs.MOVIES))
 	if not clips.is_empty():

@@ -22,6 +22,16 @@ Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, 
 
 Top 10 scores for each mode are kept on your device.
 
+## Loading a pack
+
+In the game: **Change pictures**, then **Load**, and pick a zip. To make one, put the pictures in a folder named after the pack and zip the folder:
+
+- `tile1` to `tile6`: the six tiles
+- `bomb`: the bomb (optional)
+- `bg1`, `bg2` and so on: backgrounds, as many as you like
+
+JPG, PNG and WebP work. Loading a newer zip with the same name replaces the old one.
+
 ## Special tiles
 
 | Match | You get | What it does |
