@@ -2,6 +2,12 @@
 
 A match-3 game where the tiles are your own pictures. Made in Godot 4.5.1 for PC and phones.
 
+## Play it
+
+In a browser, on a computer or phone: https://novaai77.github.io/glint/
+
+Pictures you add there stay in that browser. They are never uploaded.
+
 ## Run it
 
 Open `project.godot` in Godot 4.5.1 and press Play. F10 shows the phone layout, F11 switches full screen.

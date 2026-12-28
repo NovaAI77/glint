@@ -1,5 +1,13 @@
 class_name UI
 ## Shared look for panels, buttons and text.
+
+## True on a phone or tablet, in the app or in its browser.
+static func phone() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+
+static func web() -> bool:
+	return OS.has_feature("web")
+
 static func font(w := 400) -> Font:
 	return load("res://fonts/outfit-latin-%d-normal.woff2" % w)
 
@@ -57,7 +65,7 @@ static func button(parent: Node, text: String, r: Rect2, then: Callable, main :=
 	b.position = r.position
 	b.size = r.size
 	b.pressed.connect(then)
-	b.focus_mode = Control.FOCUS_NONE if OS.has_feature("mobile") else Control.FOCUS_ALL
+	b.focus_mode = Control.FOCUS_NONE if phone() else Control.FOCUS_ALL
 	if main:
 		b.add_theme_stylebox_override("normal", box(Color("e01c70"), Color("ff8fbf")))
 		b.add_theme_stylebox_override("hover", box(Color("ff3d8f"), Color("ffe2a0")))

@@ -30,7 +30,7 @@ func _ready() -> void:
 	open(want if want in names else names[0])
 
 func _find_root() -> String:
-	if OS.has_feature("mobile") and not OS.has_feature("editor"):
+	if UI.web() or (OS.has_feature("mobile") and not OS.has_feature("editor")):
 		var own := OS.get_user_data_dir().path_join("pictures")
 		DirAccess.make_dir_recursive_absolute(own)
 		return own
@@ -126,7 +126,7 @@ func reload() -> void:
 	background = null
 	background_file = ""
 	for b in _pictures_in(dir().path_join("background")):
-		var img := load_image(dir().path_join("background").path_join(b), 1920 if OS.has_feature("mobile") else 2560)
+		var img := load_image(dir().path_join("background").path_join(b), 1920 if UI.phone() else 2560)
 		if img:
 			background = ImageTexture.create_from_image(img)
 			background_file = b
@@ -213,7 +213,7 @@ func _crop(s: Dictionary, x: float, y: float) -> Rect2:
 	return Rect2(pos, Vector2.ONE * side)
 
 func _load_slot(file: String, zoom := 1.0, x := .5, y := -1.0):
-	var img := load_image(dir().path_join("tiles").path_join(file), 1024 if OS.has_feature("mobile") else 1400)
+	var img := load_image(dir().path_join("tiles").path_join(file), 1024 if UI.phone() else 1400)
 	if img == null:
 		return null
 	if y < 0: # tall photos usually have the face above the middle

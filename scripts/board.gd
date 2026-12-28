@@ -246,7 +246,7 @@ func _resolve() -> void:
 		mid /= hit.size()
 		_popup(mid, points, chain)
 		scored.emit(points, chain)
-		if OS.has_feature("mobile"):
+		if UI.phone():
 			Input.vibrate_handheld(mini(12 + chain * 8, 60))
 		if chain >= 3:
 			_shake(minf(3.0 + chain * 2.0, 14.0))

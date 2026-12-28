@@ -25,9 +25,9 @@ var _end: Control
 func _ready() -> void:
 	theme = UI.theme()
 	mouse_filter = MOUSE_FILTER_IGNORE
-	if OS.has_feature("mobile"):
+	if UI.phone():
 		Engine.max_fps = 60
-	else:
+	elif not UI.web():
 		get_window().min_size = Vector2i(360, 480)
 	_backdrop()
 	stage.mouse_filter = MOUSE_FILTER_IGNORE
@@ -130,8 +130,8 @@ func _place_wide() -> void:
 	UI.put(_ui.sound, 30, 578, 270, 54)
 	UI.put(_ui.full, 30, 644, 270, 54)
 	UI.put(_ui.quit, 30, 710, 270, 54)
-	_ui.full.visible = not OS.has_feature("mobile")
-	_ui.quit.visible = not OS.has_feature("mobile")
+	_ui.full.visible = not UI.phone()
+	_ui.quit.visible = not UI.phone() and not UI.web()
 
 func _place_tall(h: float) -> void:
 	const C := HORIZONTAL_ALIGNMENT_CENTER
@@ -181,7 +181,7 @@ func _backdrop() -> void:
 	_photo.modulate = Color(.5, .42, .46)
 	_lights.material = ShaderMaterial.new()
 	_lights.material.shader = load("res://shaders/club.gdshader")
-	if OS.has_feature("mobile"):
+	if UI.phone():
 		_lights.material.set_shader_parameter("beams", 4)
 		_lights.material.set_shader_parameter("bokeh", 9)
 	for n in [_base, _photo, _lights]:
@@ -260,7 +260,7 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_F11:
 			_full()
-		elif e.keycode == KEY_F10:
+		elif e.keycode == KEY_F10 and not UI.web():
 			_phone_preview()
 		elif e.keycode == KEY_ESCAPE:
 			_back()
@@ -293,7 +293,7 @@ func _phone_preview() -> void:
 
 func _full() -> void:
 	var w := get_window()
-	w.mode = Window.MODE_MAXIMIZED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+	w.mode = (Window.MODE_WINDOWED if UI.web() else Window.MODE_MAXIMIZED) if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 func _sound() -> void:
 	Sfx.on = not Sfx.on

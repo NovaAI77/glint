@@ -87,8 +87,8 @@ func _ready() -> void:
 func place(tall: bool, area: Vector2) -> void:
 	size = area
 	_editor.custom_minimum_size = Vector2.ZERO
-	var phone := OS.has_feature("mobile")
-	_ui.folder.visible = not tall and not phone
+	var phone := UI.phone()
+	_ui.folder.visible = not tall and not phone and not UI.web()
 	_ui.drop.visible = not tall and not phone
 	if tall:
 		var top := maxf(16, (area.y - 1370) / 2)
@@ -243,11 +243,11 @@ func _draw_editor() -> void:
 	var f := UI.font(600)
 	if Packs.slots[pick] == null:
 		_editor.draw_texture_rect(Packs.texture(pick), r, false, Color(1, 1, 1, .3))
-		_editor.draw_string(f, Vector2(0, ed / 2), "Tap to choose a picture" if OS.has_feature("mobile") else "Click to choose a picture", HORIZONTAL_ALIGNMENT_CENTER, ed, 26)
+		_editor.draw_string(f, Vector2(0, ed / 2), "Tap to choose a picture" if UI.phone() else "Click to choose a picture", HORIZONTAL_ALIGNMENT_CENTER, ed, 26)
 	else:
 		_editor.draw_texture_rect_region(Packs.slots[pick].full, r, Packs.crop_rect(pick))
 		_editor.draw_rect(Rect2(0, ed - 40, ed, 40), Color(0, 0, 0, .55))
-		_editor.draw_string(f, Vector2(0, ed - 13), "Drag to move, pinch to zoom" if OS.has_feature("mobile") else "Drag to move, scroll to zoom", HORIZONTAL_ALIGNMENT_CENTER, ed, 22)
+		_editor.draw_string(f, Vector2(0, ed - 13), "Drag to move, pinch to zoom" if UI.phone() else "Drag to move, scroll to zoom", HORIZONTAL_ALIGNMENT_CENTER, ed, 22)
 	_editor.draw_rect(r.grow(-2), Board.RIMS[pick], false, 4)
 
 func _edit_input(e: InputEvent) -> void:
@@ -283,6 +283,9 @@ func _commit() -> void:
 # ---------------------------------------------------------------- choosing files
 func _open(many: bool, then: Callable) -> void:
 	_on_files = then
+	if UI.web():
+		WebPictures.choose(many, func(p): _on_files.call(p), _say)
+		return
 	if OS.get_name() == "iOS": # Godot can't open the iPhone photo picker by itself
 		_say("In the Files app, put pictures in Glint > pictures > %s > tiles." % Packs.current)
 		return
@@ -334,6 +337,12 @@ func _build_namer() -> void:
 	_namer.hide()
 
 func _ask(title: String, text: String, then: Callable) -> void:
+	if UI.web() and UI.phone(): # a phone browser only opens its keyboard for its own boxes
+		var typed = JavaScriptBridge.eval("prompt(%s, %s)" % [JSON.stringify(title), JSON.stringify(text)], true)
+		if typed is String and typed != "":
+			var worked: bool = then.call(typed)
+			_say("Now using %s." % Packs.current if worked else Packs.last_error)
+		return
 	_on_name = then
 	_name_title.text = title
 	_name_edit.text = text
