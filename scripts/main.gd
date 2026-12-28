@@ -1,7 +1,7 @@
 extends Control
 ## Screen layout, levels and score.
 const TITLE := "Glint"
-const VERSION := "Version 15"   # shown on screen; raise it with every build
+const VERSION := "Version 16"   # shown on screen; raise it with every build
 const MOVES := 25
 const FIRST_TARGET := 1200
 const TARGET_STEP := 100

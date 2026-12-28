@@ -35,7 +35,11 @@ var _layer := Node2D.new()
 var _clip := Control.new() # new tiles fall in from behind the top edge
 var _fx := Node2D.new()
 var _ring := Node2D.new()
-var _dot: Texture2D
+var _spark_tex: Texture2D
+var _ripple := ColorRect.new()
+var _lift := {}      # Reveal: spots whose cover is fading away
+var _jolt := 0.0     # how hard the board is shaking
+var _jolt_t := 0.0
 var _add := CanvasItemMaterial.new()
 
 func _ready() -> void:
@@ -45,16 +49,8 @@ func _ready() -> void:
 		m.shader = sh
 		m.set_shader_parameter("rim", c)
 		_mats.append(m)
-	var g := GradientTexture2D.new()
-	g.gradient = Gradient.new()
-	g.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, .5), Color(1, 1, 1, 0)])
-	g.gradient.offsets = PackedFloat32Array([0, .25, 1])
-	g.fill = GradientTexture2D.FILL_RADIAL
-	g.fill_from = Vector2(.5, .5)
-	g.fill_to = Vector2(1, .5)
-	g.width = 48
-	g.height = 48
-	_dot = g
+	for m in _mats:
+		m.set_shader_parameter("taps", 7 if UI.phone() else 13)
 	_add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_clip.clip_contents = true
 	_clip.position = Vector2(-8, -8)
@@ -74,6 +70,15 @@ func _ready() -> void:
 	add_child(_ring)
 	add_child(_fx)
 	_ring.draw.connect(_draw_ring)
+	_ripple.size = Vector2.ONE * SIZE
+	_ripple.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ripple.z_index = 7
+	_ripple.material = ShaderMaterial.new()
+	_ripple.material.shader = load("res://shaders/ripple.gdshader")
+	_ripple.material.set_shader_parameter("size", SIZE)
+	_ripple.hide()
+	add_child(_ripple)
+	_warm_up.call_deferred()
 	Packs.changed.connect(refresh)
 	refresh()
 
@@ -83,6 +88,22 @@ func refresh() -> void:
 		for t in row:
 			if t:
 				t.queue_redraw()
+
+## Draws every effect once, too small to see, so the first real one doesn't stutter.
+func _warm_up() -> void:
+	var made := []
+	for n in ["pop", "beam", "wave", "mark", "word"]:
+		var s := Sprite2D.new()
+		s.texture = Fx.white()
+		s.material = ShaderMaterial.new()
+		s.material.shader = load("res://shaders/%s.gdshader" % n)
+		s.scale = Vector2.ONE * .1
+		s.top_level = true
+		get_parent().add_child(s)
+		made.append(s)
+	await get_tree().create_timer(.3).timeout
+	for s in made:
+		s.queue_free()
 
 func _draw() -> void:
 	draw_style_box(_box(Color(.045, .008, .028, .86), Color("ffc93c", .55), 26), Rect2(-18, -18, SIZE + 36, SIZE + 36))
@@ -128,7 +149,7 @@ func start() -> void:
 	var tw := create_tween().set_parallel()
 	for r in N:
 		for c in N:
-			_fall(tw, tiles[r][c], pos_of(Vector2i(c, r)), .42, (N - 1 - r) * .045 + c * .02)
+			_fall(tw, tiles[r][c], pos_of(Vector2i(c, r)), .5, (N - 1 - r) * .045 + c * .02)
 	await tw.finished
 	Sfx.play("land")
 	busy = false
@@ -190,35 +211,9 @@ func fall_away() -> void:
 		t.queue_free()
 
 func _confetti() -> void:
-	var view := get_viewport_rect().size
-	var p := CPUParticles2D.new()
-	p.top_level = true
-	p.position = Vector2(view.x / 2, -30)
-	p.z_index = 7
-	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	p.emission_rect_extents = Vector2(view.x / 2, 10)
-	p.amount = 70 if UI.phone() else 170
-	p.lifetime = 4.5
-	p.one_shot = true
-	p.explosiveness = .45
-	p.direction = Vector2.DOWN
-	p.spread = 25
-	p.gravity = Vector2(0, 150)
-	p.initial_velocity_min = 80
-	p.initial_velocity_max = 320
-	p.angular_velocity_min = -420
-	p.angular_velocity_max = 420
-	p.angle_max = 360
-	p.scale_amount_min = 7
-	p.scale_amount_max = 15
-	var tones := Gradient.new()
-	tones.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
-	tones.colors = PackedColorArray([RIMS[0], RIMS[1], Color("fff0c2"), RIMS[3], RIMS[2]])
-	tones.offsets = PackedFloat32Array([0, .25, .5, .7, .85])
-	p.color_initial_ramp = tones
+	var p := Confetti.new()
+	p.tones = [RIMS[0], RIMS[1], Color("fff0c2"), RIMS[3], RIMS[2]]
 	add_child(p)
-	p.emitting = true
-	p.finished.connect(p.queue_free)
 
 func _new_tile(type: int) -> Tile:
 	var t := Tile.new()
@@ -228,8 +223,8 @@ func _new_tile(type: int) -> Tile:
 
 func _fall(tw: Tween, t: Node2D, to: Vector2, time: float, wait := 0.0) -> void:
 	tw.tween_property(t, "position", to, time).set_delay(wait).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(t, "scale", Vector2(1.2, .76), .06).set_delay(wait + time)
-	tw.tween_property(t, "scale", Vector2.ONE, .34).set_delay(wait + time + .06).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(t, "scale", Vector2(1.045, .945), .05).set_delay(wait + time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(t, "scale", Vector2.ONE, .2).set_delay(wait + time + .05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 # ---------------------------------------------------------------- mouse
 func _unhandled_input(e: InputEvent) -> void:
@@ -279,6 +274,8 @@ func choose(p: Vector2i) -> void:
 
 func _process(dt: float) -> void:
 	_ring.queue_redraw()
+	_sway(dt)
+	_bend_light()
 	if busy or not active or chosen.x >= 0:
 		_idle = 0
 		return
@@ -372,17 +369,13 @@ func _slide(a: Vector2i, b: Vector2i) -> void:
 	tiles[a.y][a.x] = tb
 	tiles[b.y][b.x] = ta
 	ta.z_index = 1
-	for t in [ta, tb]: # stretch into the move, then settle
-		var long := Vector2(1.2, .84) if a.y == b.y else Vector2(.84, 1.2)
-		var st := create_tween()
-		t.rotation = 0
-		st.tween_property(t, "scale", long, .08)
-		st.tween_property(t, "scale", Vector2.ONE, .26).set_delay(.05).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_streak(a, b, RIMS[ta.type])
-	_streak(b, a, RIMS[tb.type])
+	for t in [ta, tb]: # the one you moved passes over the other
+		var st := create_tween().set_trans(Tween.TRANS_SINE)
+		st.tween_property(t, "scale", Vector2.ONE * (1.07 if t == ta else .95), .1).set_ease(Tween.EASE_OUT)
+		st.tween_property(t, "scale", Vector2.ONE, .12).set_ease(Tween.EASE_IN_OUT)
 	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(ta, "position", pos_of(b), .17)
-	tw.tween_property(tb, "position", pos_of(a), .17)
+	tw.tween_property(ta, "position", pos_of(b), .2)
+	tw.tween_property(tb, "position", pos_of(a), .2)
 	await tw.finished
 	ta.z_index = 0
 	_ghosts()
@@ -414,8 +407,9 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		for m in s.turn:
 			var t: Tile = tiles[m.at.y][m.at.x]
 			t.setup(t.type, _mats[t.type], m.kind)
-			t.scale = Vector2.ONE * 1.35
-			create_tween().tween_property(t, "scale", Vector2.ONE, .3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			t.scale = Vector2.ONE * 1.18
+			create_tween().tween_property(t, "scale", Vector2.ONE, .35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_glint(pos_of(m.at), RIMS[t.type])
 		Sfx.play("make")
 		await get_tree().create_timer(.45, false).timeout
 	var merging := {}
@@ -437,6 +431,8 @@ func _play_round(s: Dictionary, chain: int) -> void:
 	var tw := create_tween().set_parallel()
 	var sounds := {}
 	for f in s.fx:
+		var from: int = logic.grid[f.to.y][f.to.x] if f.kind == "zap" else logic.grid[f.at.y][f.at.x]
+		f.tint = RIMS[from] if from >= 0 and f.kind != "nova" else Color("ff5fa6")
 		tw.tween_callback(_effect.bind(f)).set_delay(f.wait)
 		var n: String = {"row": "zap", "column": "zap", "zap": "zap", "nova": "nova"}.get(f.kind, "boom")
 		if not sounds.has(n) or f.wait - sounds[n] > .16: # a big bang shouldn't be 20 sounds at once
@@ -462,9 +458,9 @@ func _play_round(s: Dictionary, chain: int) -> void:
 					tw.tween_property(t, "rotation", [.12, -.12, .09, 0.0][i], .05).set_delay(wait + .05 + i * .05)
 				wait += .26
 				last = maxf(last, wait)
-			tw.tween_property(t, "scale", Vector2.ONE * 1.14, .08).set_delay(wait)
-			tw.tween_property(t, "modulate", Color(2.2, 2.2, 2.2), .08).set_delay(wait)
-			tw.tween_callback(_shatter.bind(t, pos_of(p) - (mid / maxi(1, hits.find(p) + 1)))).set_delay(wait + .08)
+			tw.tween_property(t, "scale", Vector2.ONE * 1.05, .08).set_delay(wait).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.tween_property(t, "modulate", Color(1.7, 1.7, 1.7), .08).set_delay(wait)
+			tw.tween_callback(_clear.bind(t)).set_delay(wait + .08)
 	if not cover.is_empty():
 		for p in hits:
 			tw.tween_callback(_uncover.bind(p)).set_delay(s.delay[p] + (.34 if soaked and p in s.wet else .1))
@@ -477,7 +473,8 @@ func _play_round(s: Dictionary, chain: int) -> void:
 		t.scale = Vector2.ZERO
 		t.z_index = 3
 		tiles[m.at.y][m.at.x] = t
-		tw.tween_property(t, "scale", Vector2.ONE, .3).set_delay(.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(t, "scale", Vector2.ONE, .34).set_delay(.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(_glint.bind(pos_of(m.at), RIMS[m.type], true)).set_delay(.15)
 		tw.tween_callback(Sfx.play.bind("make")).set_delay(.16)
 		tw.tween_callback(func(): t.z_index = 0).set_delay(.46)
 	_popup(mid / hits.size(), points, chain)
@@ -545,6 +542,7 @@ func _speak(hits: Array, chain: int, big: bool) -> void:
 ## twice: how many spots need clearing two times. An empty board means another mode.
 func set_cover(on: bool, twice := 0, pattern := 0) -> void:
 	cover = []
+	_lift = {}
 	peek.alpha = 1.0 if on else 0.0
 	if on:
 		var order := range(N * N)
@@ -580,15 +578,12 @@ func _uncover(p: Vector2i) -> void:
 	cover[p.y][p.x] -= 1
 	_lid.queue_redraw()
 	_frames.queue_redraw()
-	var f := ColorRect.new()
-	f.color = Color(1, .93, .7, .85) if cover[p.y][p.x] == 0 else Color(1, .5, .75, .6)
-	f.size = Vector2.ONE * CELL
-	f.position = Vector2(p) * CELL
-	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ring.add_child(f)
-	var tw := f.create_tween()
-	tw.tween_property(f, "color:a", 0.0, .45)
-	tw.tween_callback(f.queue_free)
+	if cover[p.y][p.x] == 0: # the cover melts away
+		var tw := create_tween()
+		tw.tween_method(func(a: float):
+			_lift[p] = a
+			_lid.queue_redraw(), 1.0, 0.0, .45).set_trans(Tween.TRANS_SINE)
+		tw.tween_callback(func(): _lift.erase(p))
 
 func _spark() -> void:
 	var left := []
@@ -599,7 +594,7 @@ func _spark() -> void:
 	if left.is_empty() or covered() > NEARLY:
 		return
 	var p: Vector2i = left.pick_random()
-	_effect({"kind": "blast", "at": p, "to": p})
+	_glint(pos_of(p), Color("ffc93c"))
 	_uncover(p)
 
 func _ghosts() -> void:
@@ -629,8 +624,9 @@ func _best_move() -> Array:
 func _draw_lid() -> void:
 	for r in cover.size():
 		for c in N:
-			if cover[r][c] > 0:
-				_lid.draw_rect(Rect2(c * CELL, r * CELL, CELL + .5, CELL + .5), Color(.085, .015, .05, .985))
+			var a: float = 1.0 if cover[r][c] > 0 else _lift.get(Vector2i(c, r), 0.0)
+			if a > 0:
+				_lid.draw_rect(Rect2(c * CELL, r * CELL, CELL + .5, CELL + .5), Color(.085, .015, .05, .985 * a))
 
 func _draw_frames() -> void:
 	for r in cover.size():
@@ -660,7 +656,7 @@ func _drop() -> void:
 			t = _new_tile(logic.grid[to.y][to.x])
 			t.position = pos_of(Vector2i(f[0], f[1]))
 		tiles[to.y][to.x] = t
-		_fall(drop, t, pos_of(to), .12 + .045 * (f[2] - f[1]), f[0] * .008)
+		_fall(drop, t, pos_of(to), .165 * sqrt(f[2] - f[1]), f[0] * .01)
 	# Whatever a column lands on takes the knock.
 	var landed := {}
 	for f in falls:
@@ -668,29 +664,31 @@ func _drop() -> void:
 	for c in landed:
 		for r in range(landed[c] + 1, mini(N, landed[c] + 4)):
 			var under: Tile = tiles[r][c]
-			var give: float = .9 + .03 * (r - landed[c])
+			var give: float = .965 + .01 * (r - landed[c])
 			drop.tween_property(under, "scale", Vector2(2 - give, give), .06).set_delay(.2 + r * .012)
-			drop.tween_property(under, "scale", Vector2.ONE, .3).set_delay(.27 + r * .012).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			drop.tween_property(under, "scale", Vector2.ONE, .2).set_delay(.27 + r * .012).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	await drop.finished
 	_ghosts()
 	Sfx.play("land", randf_range(.9, 1.1))
 
-func _shatter(t: Tile, push: Vector2) -> void:
-	var s := Shards.new()
-	s.setup(Packs.texture(t.type), RIMS[t.type], push.limit_length(1))
+## The tile burns away into light and throws a few sparks.
+func _clear(t: Tile) -> void:
+	var s := Pop.new()
+	s.setup(Packs.texture(t.type), RIMS[t.type])
 	s.position = t.position
 	_fx.add_child(s)
-	if _fx.get_child_count() < (40 if UI.phone() else 110):
+	if _fx.get_child_count() < (40 if UI.phone() else 130):
 		_burst(t.position, RIMS[t.type])
 	t.queue_free()
 
-func _streak(from: Vector2i, to: Vector2i, tint: Color) -> void:
+func _glint(at: Vector2, tint: Color, under := false) -> void:
 	var e := Fx.new()
-	e.kind = "streak"
-	e.position = pos_of(from)
-	e.to = pos_of(to) - pos_of(from)
+	e.kind = "glint"
+	e.position = at
 	e.tint = tint
 	_fx.add_child(e)
+	if under:
+		e.z_index = 2
 
 func _effect(f: Dictionary) -> void:
 	var e := Fx.new()
@@ -698,38 +696,58 @@ func _effect(f: Dictionary) -> void:
 	e.position = pos_of(f.at)
 	e.to = pos_of(f.to) - pos_of(f.at)
 	e.span = SIZE
+	e.tint = f.get("tint", Color("ff5fa6"))
+	if f.kind in ["blast", "big"]:
+		e.tint = e.tint.lerp(Color("ffc065"), .5)
 	_fx.add_child(e)
 
 ## A beat of slow motion for the big moments.
 func _slow_down() -> void:
-	Engine.time_scale = .4
-	await get_tree().create_timer(.45, true, false, true).timeout
-	create_tween().set_ignore_time_scale().tween_property(Engine, "time_scale", 1.0, .25)
+	var tw := create_tween().set_ignore_time_scale().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(Engine, "time_scale", .42, .1)
+	tw.tween_interval(.3)
+	tw.tween_property(Engine, "time_scale", 1.0, .35)
 
 func _shout(chain: int) -> void:
 	var words := ["Sweet!", "Hot!", "On fire!", "Unreal!", "Legendary!"]
+	var tint := Color("ff4f9c") if chain % 2 else Color("ffb52e")
 	var l := Label.new()
 	l.text = words[mini(chain - 3, words.size() - 1)]
 	l.add_theme_font_override("font", UI.font(800))
-	l.add_theme_font_size_override("font_size", mini(110 + chain * 10, 160))
-	l.add_theme_color_override("font_color", Color("ff5fa6") if chain % 2 else Color("ffc93c"))
-	l.add_theme_color_override("font_outline_color", Color(.16, 0, .07))
-	l.add_theme_constant_override("outline_size", 30)
+	l.add_theme_font_size_override("font_size", mini(104 + chain * 8, 144))
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_outline_color", Color(.12, 0, .06, .9))
+	l.add_theme_constant_override("outline_size", 20)
 	l.z_index = 8
+	l.material = ShaderMaterial.new()
+	l.material.shader = load("res://shaders/word.gdshader")
+	l.material.set_shader_parameter("tint", tint)
+	var bar := Sprite2D.new() # a flare of light behind the word
+	bar.texture = Fx.glow()
+	bar.material = _add
+	bar.modulate = Color(tint, 0)
+	bar.position = Vector2(SIZE / 2, SIZE * .35)
+	bar.scale = Vector2(4, .5)
+	bar.z_index = 7
+	_fx.add_child(bar)
 	_fx.add_child(l)
 	l.size = l.get_combined_minimum_size()
+	l.material.set_shader_parameter("size", l.size)
 	l.pivot_offset = l.size / 2
 	l.position = Vector2(SIZE, SIZE * .7) / 2 - l.size / 2
-	l.scale = Vector2.ONE * 3
+	l.scale = Vector2.ONE * 1.45
 	l.modulate.a = 0
-	l.rotation = randf_range(-.09, .09)
-	var tw := create_tween().set_ignore_time_scale()
-	tw.tween_property(l, "scale", Vector2.ONE, .2).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(l, "modulate:a", 1.0, .12)
-	tw.tween_property(l, "scale", Vector2.ONE * 1.08, .5)
-	tw.tween_property(l, "modulate:a", 0.0, .22)
-	tw.parallel().tween_property(l, "scale", Vector2.ONE * 1.4, .22)
-	tw.tween_callback(l.queue_free)
+	var tw := create_tween().set_ignore_time_scale().set_parallel()
+	tw.tween_property(l, "scale", Vector2.ONE, .38).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 1.0, .16)
+	tw.tween_property(bar, "modulate:a", .9, .12)
+	tw.tween_property(bar, "scale", Vector2(17, .9), .5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(bar, "modulate:a", 0.0, .5).set_delay(.2)
+	tw.tween_method(func(v: float): l.material.set_shader_parameter("sweep", v), 0.0, 1.0, .6).set_delay(.15)
+	tw.tween_property(l, "scale", Vector2.ONE * 1.05, .6).set_delay(.38)
+	tw.tween_property(l, "modulate:a", 0.0, .26).set_delay(.72)
+	tw.chain().tween_callback(l.queue_free)
+	tw.tween_callback(bar.queue_free)
 
 func _reshuffle() -> void:
 	message.emit("No moves left. Shuffling!")
@@ -738,68 +756,115 @@ func _reshuffle() -> void:
 	var out := create_tween().set_parallel()
 	for r in N:
 		for c in N:
-			out.tween_property(tiles[r][c], "scale:x", 0.0, .18).set_delay((r + c) * .02)
+			out.tween_property(tiles[r][c], "scale:x", 0.0, .2).set_delay((r + c) * .02).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	await out.finished
 	var back := create_tween().set_parallel()
 	for r in N:
 		for c in N:
 			var t: Tile = tiles[r][c]
 			t.setup(logic.grid[r][c], _mats[logic.grid[r][c]], logic.spec[r][c])
-			back.tween_property(t, "scale:x", 1.0, .18).set_delay((r + c) * .02)
+			back.tween_property(t, "scale:x", 1.0, .24).set_delay((r + c) * .02).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	await back.finished
 
 # ---------------------------------------------------------------- effects
+## Sparks, stretched along the way they fly.
 func _burst(at: Vector2, c: Color) -> void:
+	if _spark_tex == null:
+		var img := Image.create(16, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 16:
+				var v := Vector2((x - 7.5) / 7.5, (y - 31.5) / 31.5)
+				img.set_pixel(x, y, Color(1, 1, 1, clampf(exp(-v.x * v.x * 6 - v.y * v.y * 4) - .02, 0, 1)))
+		_spark_tex = ImageTexture.create_from_image(img)
 	var p := CPUParticles2D.new()
-	p.texture = _dot
+	p.texture = _spark_tex
 	p.material = _add
 	p.position = at
+	p.z_index = 5
 	p.one_shot = true
 	p.explosiveness = 1
-	p.amount = 16
-	p.lifetime = .75
+	p.particle_flag_align_y = true
+	p.amount = 6 if UI.phone() else 11
+	p.lifetime = .6
+	p.lifetime_randomness = .5
 	p.spread = 180
-	p.gravity = Vector2(0, 420)
-	p.initial_velocity_min = 90
-	p.initial_velocity_max = 360
-	p.damping_min = 80
-	p.damping_max = 200
-	p.scale_amount_min = .15
-	p.scale_amount_max = .65
+	p.gravity = Vector2(0, 260)
+	p.initial_velocity_min = 130
+	p.initial_velocity_max = 430
+	p.damping_min = 260
+	p.damping_max = 520
+	p.scale_amount_min = .28
+	p.scale_amount_max = .7
+	var thin := Curve.new()
+	thin.add_point(Vector2(0, 1))
+	thin.add_point(Vector2(1, 0))
+	p.scale_amount_curve = thin
 	var fade := Gradient.new()
-	fade.colors = PackedColorArray([Color(1, 1, 1), c, Color(c, 0)])
-	fade.offsets = PackedFloat32Array([0, .25, 1])
+	fade.colors = PackedColorArray([Color(1, .97, .92), c.lerp(Color.WHITE, .25), Color(c, 0)])
+	fade.offsets = PackedFloat32Array([0, .3, 1])
 	p.color_ramp = fade
 	_fx.add_child(p)
 	p.emitting = true
 	p.finished.connect(p.queue_free)
 
 func _popup(at: Vector2, points: int, chain: int) -> void:
-	var l := Label.new()
-	l.text = "+%d" % points if chain == 1 else "+%d\nchain x%d" % [points, chain]
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_override("font", load("res://fonts/outfit-latin-800-normal.woff2"))
-	l.add_theme_font_size_override("font_size", mini(38 + chain * 8, 80))
-	l.add_theme_color_override("font_color", Color("fff0c2") if chain == 1 else Color("ffc93c"))
-	l.add_theme_color_override("font_outline_color", Color(.25, .0, .1))
-	l.add_theme_constant_override("outline_size", 14)
-	l.add_theme_constant_override("line_spacing", -12)
-	_fx.add_child(l)
-	l.size = l.get_combined_minimum_size()
-	l.pivot_offset = l.size / 2
-	l.position = (at - l.size / 2).clamp(Vector2.ZERO, Vector2.ONE * SIZE - l.size)
-	l.scale = Vector2.ONE * .3
-	var tw := create_tween()
-	tw.tween_property(l, "scale", Vector2.ONE, .22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(.3)
-	tw.tween_property(l, "modulate:a", 0.0, .3)
-	tw.parallel().tween_property(l, "position:y", l.position.y - 50, .3)
-	tw.tween_callback(l.queue_free)
+	var box := Node2D.new()
+	box.z_index = 8
+	_fx.add_child(box)
+	var wide := 0.0
+	for i in (1 if chain == 1 else 2):
+		var l := Label.new()
+		l.text = "+%d" % points if i == 0 else "Chain x%d" % chain
+		l.add_theme_font_override("font", UI.font(800))
+		l.add_theme_font_size_override("font_size", mini(42 + chain * 6, 72) if i == 0 else 26)
+		l.add_theme_color_override("font_color", Color("fff6e4") if i == 0 else Color("ffc93c"))
+		l.add_theme_color_override("font_outline_color", Color(.12, 0, .06, .85))
+		l.add_theme_constant_override("outline_size", 10)
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, .35))
+		l.add_theme_constant_override("shadow_offset_y", 3)
+		box.add_child(l)
+		l.size = l.get_combined_minimum_size()
+		l.position = Vector2(-l.size.x / 2, -l.size.y / 2 if i == 0 else 22.0 + chain * 2)
+		wide = maxf(wide, l.size.x)
+	box.position = at.clamp(Vector2(wide / 2, 70), Vector2(SIZE - wide / 2, SIZE - 50))
+	box.scale = Vector2.ONE * .7
+	box.modulate.a = 0
+	var tw := create_tween().set_parallel()
+	tw.tween_property(box, "scale", Vector2.ONE, .24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(box, "modulate:a", 1.0, .1)
+	tw.tween_property(box, "position:y", box.position.y - 58, .95).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(box, "modulate:a", 0.0, .35).set_delay(.6)
+	tw.chain().tween_callback(box.queue_free)
 
 func _shake(power: float) -> void:
-	var home: Vector2 = get_meta("home", position)
-	set_meta("home", home)
-	var tw := create_tween()
-	for i in 6:
-		tw.tween_property(self, "position", home + Vector2.from_angle(randf() * TAU) * power * (1 - i / 6.0), .035)
-	tw.tween_property(self, "position", home, .04)
+	if _jolt <= 0:
+		set_meta("home", position)
+	_jolt = maxf(_jolt, power * .8)
+
+## The shake is a smooth wobble that dies away, not a rattle.
+func _sway(dt: float) -> void:
+	if _jolt <= 0:
+		return
+	_jolt_t += dt
+	_jolt = _jolt * exp(-dt * 7.5) - dt * .8
+	var home: Vector2 = get_meta("home")
+	if _jolt <= 0:
+		_jolt = 0
+		position = home
+		return
+	var t := _jolt_t * 34
+	position = home + Vector2(sin(t) + .5 * sin(t * 1.7 + 1), cos(t * 1.13) + .5 * sin(t * 2.1)) * .65 * _jolt
+
+## Shockwaves bend the board as they pass (computers only).
+func _bend_light() -> void:
+	if UI.phone():
+		return
+	var waves := []
+	for e in _fx.get_children():
+		if e is Fx and e.push > .3 and waves.size() < 3:
+			waves.append(Vector4(e.position.x, e.position.y, e.radius, e.push))
+	_ripple.visible = not waves.is_empty()
+	if _ripple.visible:
+		while waves.size() < 3:
+			waves.append(Vector4.ZERO)
+		_ripple.material.set_shader_parameter("waves", PackedVector4Array(waves))
